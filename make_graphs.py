@@ -1,0 +1,1304 @@
+import subprocess
+import threading
+import io
+import io 
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.ticker as ticker
+import colormaps as cmaps
+import time
+import cv2
+import os
+from statistics import mean
+from scipy import constants
+from functools import wraps
+from numba import njit
+from matplotlib.font_manager import FontProperties
+from matplotlib.patches import Patch
+from matplotlib.colors import ListedColormap, BoundaryNorm
+from scipy.optimize import curve_fit
+
+from PIL import Image
+
+# Raccoglitore di funzioni di analisi dati
+
+
+def timeit(func):
+    @wraps(func)
+    #args e kwargs permettono a una funzione "wrapper" di accettare qualsiasi tipo di input senza sapere in anticipo quanti 
+    #o quali parametri riceverà la funzione originale
+    def _func(*args, **kwargs):
+        ti = time.time()
+        res = func(*args, **kwargs)
+        tf = time.time()
+        dt = tf - ti
+        print(f"Wall time: {dt:.6f} s")
+        return res
+    return _func
+
+def separa_stampa(func):
+    @wraps(func)
+    def _wrapper(*args, **kwargs):
+        #print("\n" + "="*60)
+        #print("-"*60)
+        print(f">>{func.__name__}")
+        #print("="*60)
+        res = func(*args, **kwargs)
+        print("\n")
+        return res
+    return _wrapper
+
+# >> HiSTO
+
+def istogramma(dati, titoloPrincipale, titoloX, titoloY, titoloLegenda, nome_output):
+    #FONT
+    #Definizione esplicita delle proprietà del font Times New Roman
+    times_font = FontProperties(family='Times New Roman', style='normal')
+    times_dict = {'fontname': 'Times New Roman'}
+    #Configurazione globale di backup
+    plt.rcParams['font.family'] = 'serif'
+    plt.rcParams['font.serif'] = ['Times New Roman', 'DejaVu Serif']
+    plt.rcParams['mathtext.fontset'] = 'stix'
+    # Mantiene lo stile Times anche per formule matematiche
+
+    #Creazione della figura
+    fig, ax = plt.subplots(figsize=(6, 4.5), dpi=300)
+
+    #BIN
+    # Colori e trasparenze e bin
+    ax.hist(dati, bins=96, color='#8ACDF9', alpha=0.8, label=titoloLegenda)
+
+    #TITOLI
+    #Etichette degli assi e titolo interno
+    ax.set_xlabel(titoloX, fontsize=14, labelpad=8)
+    ax.set_ylabel(titoloY, fontsize=14, labelpad=8)
+    #Posizione del titolo (in questo caso centrato in alto)
+    ax.text(0.5, 0.95, titoloPrincipale, 
+            transform=ax.transAxes, fontsize=12,
+            verticalalignment='top', horizontalalignment='center')
+    #Aumenta il limite Y massimo del 25% per creare spazio bianco in alto
+    y_max = ax.get_ylim()[1]
+    ax.set_ylim(0, y_max * 1.25)
+
+    #LEGENDA
+    #Impostazione della legenda (senza bordo/frame e centrata sotto il titolo)
+    ax.legend(frameon=False, fontsize=11, loc='upper center', bbox_to_anchor=(0.5, 0.88))
+
+    #TICK
+    #Gestione dei tick (max 6 punti per asse, tacche rivolte all'interno)
+    ax.xaxis.set_major_locator(ticker.MaxNLocator(nbins=6))
+    ax.yaxis.set_major_locator(ticker.MaxNLocator(nbins=6))
+    ax.tick_params(axis='both', which='major', labelsize=11, direction='in', top=True, right=True)
+    # RIMOZIONE tick in alto e a destra (top=False, right=False)
+    ax.tick_params(axis='both', which='major', labelsize=11, direction='in', top=False, right=False)
+    #Forzatura del font sui numeri degli assi (tick labels)
+    fig.canvas.draw()  # Genera i tick prima di modificarne le proprietà
+    for label in ax.get_xticklabels() + ax.get_yticklabels():
+        label.set_fontfamily('serif')
+        label.set_fontname('STIXGeneral')
+
+    #SALVATAGGIO
+    # Layout e salvataggio
+    plt.tight_layout()
+    # Salvataggio in formato JPEG e risoluzione
+    plt.savefig(f'{nome_output}.jpg', format='jpeg', dpi=300)
+    #plt.show()
+    plt.close(fig)
+
+# >> PLOT
+
+def plot1(datiX, datiY, titoloPrincipale, titoloX, titoloY,
+         titoloLegenda, nome_output):
+
+    # FONT
+    times_font = FontProperties(family='Times New Roman', style='normal')
+    times_dict = {'fontname': 'Times New Roman'}
+
+    plt.rcParams['font.family'] = 'serif'
+    plt.rcParams['font.serif'] = ['Times New Roman', 'DejaVu Serif']
+    plt.rcParams['mathtext.fontset'] = 'stix'
+
+    # CREAZIONE FIGURA
+    fig, ax = plt.subplots(figsize=(7, 5), dpi=300)
+
+    # GRAFICO
+    ax.plot(
+        datiX,
+        datiY,
+        color="#B22222",
+        alpha=0.8,
+        linewidth=0.8,
+        label=titoloLegenda
+    )
+
+    # TITOLI
+    ax.set_xlabel(titoloX, fontsize=16, labelpad=8)
+    ax.set_ylabel(titoloY, fontsize=16, labelpad=8)
+
+    ax.text(
+        0.5, 0.95, titoloPrincipale,
+        transform=ax.transAxes,
+        fontsize=13,
+        verticalalignment='top',
+        horizontalalignment='center'
+    )
+
+    # LIMITI DINAMICI
+    ymin, ymax = np.min(datiY), np.max(datiY)
+    yrange = ymax - ymin
+
+    if yrange == 0:
+        yrange = max(abs(ymin), 1.0)
+
+    xrange = np.max(datiX) - np.min(datiX)
+
+    if xrange == 0:
+        xrange = max(abs(np.min(datiX)), 1.0)
+
+    ax.set_ylim(
+        ymin - 0.05 * yrange,
+        ymax + 0.35 * yrange
+    )
+
+    ax.set_xlim(
+        np.min(datiX) - 0.02 * xrange,
+        np.max(datiX) + 0.02 * xrange
+    )
+
+    # LEGENDA
+    ax.legend(
+        frameon=False,
+        fontsize=11,
+        loc='upper center',
+        bbox_to_anchor=(0.7, 0.88)
+    )
+
+    # TICK
+    ax.xaxis.set_major_locator(ticker.MaxNLocator(nbins=7))
+    ax.yaxis.set_major_locator(ticker.MaxNLocator(nbins=7))
+
+    ax.tick_params(
+        axis='both',
+        which='major',
+        labelsize=12,
+        direction='in',
+        top=False,
+        right=False
+    )
+
+    # FONT DEI TICK
+    fig.canvas.draw()
+
+    for label in ax.get_xticklabels() + ax.get_yticklabels():
+        label.set_fontfamily('serif')
+        label.set_fontname('STIXGeneral')
+
+    # SALVATAGGIO
+    plt.tight_layout()
+
+    plt.savefig(
+        f'{nome_output}.jpg',
+        format='jpeg',
+        dpi=300
+    )
+
+    plt.close(fig)
+
+def plot1error(datiX, datiY,
+         titoloPrincipale, titoloX, titoloY,
+         titoloLegenda,
+         nome_output,
+         erroriY1=None):
+
+    # FONT
+    times_font = FontProperties(family='Times New Roman', style='normal')
+
+    plt.rcParams['font.family'] = 'serif'
+    plt.rcParams['font.serif'] = ['Times New Roman', 'DejaVu Serif']
+    plt.rcParams['mathtext.fontset'] = 'stix'
+
+    fig, ax = plt.subplots(figsize=(7, 5), dpi=300)
+
+    # CONTROLLO BARRE DI ERRORE
+    if erroriY1 is not None:
+        erroriY1 = np.asarray(erroriY1, dtype=float)
+
+        if erroriY1.shape != np.asarray(datiY).shape:
+            raise ValueError("erroriY1 deve avere la stessa lunghezza dei dati!")
+
+        if not np.all(np.isfinite(erroriY1)) or np.any(erroriY1 < 0):
+            raise ValueError("erroriY1 deve contenere valori finiti e non negativi!")
+
+    # SERIE
+    ax.errorbar(
+        datiX, datiY,
+        yerr=erroriY1,
+        color="#B22222",
+        alpha=0.8,
+        linewidth=0.8,
+        elinewidth=0.8,
+        capsize=2,
+        label=titoloLegenda
+    )
+
+    # TITOLI
+    ax.set_xlabel(titoloX, fontsize=16, labelpad=8)
+    ax.set_ylabel(titoloY, fontsize=16, labelpad=8)
+
+    ax.text(
+        0.5, 0.95, titoloPrincipale,
+        transform=ax.transAxes,
+        fontsize=13,
+        verticalalignment='top',
+        horizontalalignment='center'
+    )
+
+    # LIMITI DINAMICI
+    all_y = np.asarray(datiY)
+
+    ymin, ymax = np.min(all_y), np.max(all_y)
+    yrange = ymax - ymin
+
+    ax.set_ylim(
+        ymin - 0.05 * yrange,
+        ymax + 0.35 * yrange
+    )
+
+    ax.set_xlim(
+        np.min(datiX) - 0.02 * (np.max(datiX) - np.min(datiX)),
+        np.max(datiX) + 0.02 * (np.max(datiX) - np.min(datiX))
+    )
+
+    # LEGENDA
+    ax.legend(
+        frameon=False,
+        fontsize=11,
+        loc='upper center',
+        bbox_to_anchor=(0.7, 0.88)
+    )
+
+    # TICK
+    ax.xaxis.set_major_locator(ticker.MaxNLocator(nbins=7))
+    ax.yaxis.set_major_locator(ticker.MaxNLocator(nbins=7))
+
+    ax.tick_params(
+        axis='both',
+        which='major',
+        labelsize=12,
+        direction='in',
+        top=False,
+        right=False
+    )
+
+    fig.canvas.draw()
+
+    for label in ax.get_xticklabels() + ax.get_yticklabels():
+        label.set_fontfamily('serif')
+        label.set_fontname('STIXGeneral')
+
+    # SALVATAGGIO
+    plt.tight_layout()
+
+    plt.savefig(
+        f'{nome_output}.jpg',
+        format='jpeg',
+        dpi=300
+    )
+
+    plt.close(fig)
+
+def plot2(datiX, datiY1, datiY2, titoloPrincipale, titoloX, titoloY, titoloLegenda1, titoloLegenda2, nome_output):
+    # FONT
+    # Definizione esplicita delle proprietà del font Times New Roman
+    times_font = FontProperties(family='Times New Roman', style='normal')
+    times_dict = {'fontname': 'Times New Roman'}
+    # Configurazione globale di backup
+    plt.rcParams['font.family'] = 'serif'
+    plt.rcParams['font.serif'] = ['Times New Roman', 'DejaVu Serif']
+    plt.rcParams['mathtext.fontset'] = 'stix'
+    # Mantiene lo stile Times anche per formule matematiche
+
+    # print("Y1 min:", np.min(datiY1))
+    # print("Y1 max:", np.max(datiY1))
+    # #print("Y1 primi valori:", datiY1[:10])
+    # print("Y2 min:", np.min(datiY2))
+    # print("Y2 max:", np.max(datiY2))
+
+    # Creazione della figura fig con dimensioni (width, height), ax sono gli assi
+    fig, ax = plt.subplots(figsize=(7, 5), dpi=300)
+
+    # SCATTERPLOT
+    # Grafico a dispersione con punti adattati allo stile dell'istogramma. s è un parametro di size
+    ax.plot(datiX, datiY1, color="#B22222", alpha=0.8, linewidth=0.8, label=titoloLegenda1)
+    #ax.scatter(datiX, datiY1, color="#B22222", alpha=0.8, edgecolors="#B22222", linewidths=0.0, s=3, label=titoloLegenda1)
+
+    # SCATTERPLOT 2 (Seconda serie di dati aggiunta, es. Energia Potenziale)
+    ax.plot(datiX, datiY2, color="#00416D", alpha=0.8, linewidth=0.8, label=titoloLegenda2)
+    #ax.scatter(datiX, datiY2, color="#00416D", alpha=0.8, edgecolors="#00416D", linewidths=0.0, s=3, label=titoloLegenda2)
+
+    # TITOLI
+    # Etichette degli assi e titolo interno
+    ax.set_xlabel(titoloX, fontsize=16, labelpad=8)
+    ax.set_ylabel(titoloY, fontsize=16, labelpad=8)
+    # Posizione del titolo (centrato in alto)
+    ax.text(0.5, 0.95, titoloPrincipale, 
+            transform=ax.transAxes, fontsize=13,
+            verticalalignment='top', horizontalalignment='center')
+    # Aumenta il limite Y massimo del 25% per creare spazio bianco in alto ( *1.25)
+    # interval_max = max(ax.get_ylim()[1], ax.get_xlim()[1])
+    # interval_min = min(ax.get_ylim()[0], ax.get_xlim()[0])
+    # ax.set_ylim(interval_min, interval_max * 1.25)
+    # ax.set_xlim(interval_min, interval_max * 1.25)
+    # #stessa scala
+    # ax.set_aspect('equal', adjustable='box') 
+
+    #AGGIUNTA DINAMICA
+    all_y = np.concatenate([datiY1, datiY2])
+    ymin, ymax = np.min(all_y), np.max(all_y)
+    yrange = ymax - ymin
+    # Crea dinamicamente uno spazio bianco extra in alto (~35%) per titolo e legenda
+    ax.set_ylim(ymin - 0.05 * yrange, ymax + 0.35 * yrange)
+    ax.set_xlim(np.min(datiX) - 0.02 * (np.max(datiX) - np.min(datiX)), 
+                np.max(datiX) + 0.02 * (np.max(datiX) - np.min(datiX)))
+
+    # LEGENDA
+    # Impostazione della legenda (senza bordo/frame e centrata sotto il titolo)
+    #ax.legend(frameon=False, fontsize=11, loc='upper center', bbox_to_anchor=(0.5, 0.88))
+    ax.legend(frameon=False, fontsize=11, loc='upper center', bbox_to_anchor=(0.7, 0.88))
+
+    # TICK
+    # Gestione dei tick (max 6 punti per asse, tacche rivolte all'interno)
+    ax.xaxis.set_major_locator(ticker.MaxNLocator(nbins=7))
+    ax.yaxis.set_major_locator(ticker.MaxNLocator(nbins=7))
+    # RIMOZIONE tick in alto e a destra (top=False, right=False)
+    ax.tick_params(axis='both', which='major', labelsize=12, direction='in', top=False, right=False)
+    # Forzatura del font sui numeri degli assi (tick labels)
+    fig.canvas.draw()  # Genera i tick prima di modificarne le proprietà
+    for label in ax.get_xticklabels() + ax.get_yticklabels():
+        label.set_fontfamily('serif')
+        label.set_fontname('STIXGeneral')
+
+    # SALVATAGGIO
+    # Layout e salvataggio
+    plt.tight_layout()
+    # Salvataggio in formato JPEG e risoluzione
+    plt.savefig(f'{nome_output}.jpg', format='jpeg', dpi=300)
+    #plt.show()
+    plt.close(fig)
+
+def plot2error(datiX, datiY1, datiY2,
+         titoloPrincipale, titoloX, titoloY,
+         titoloLegenda1, titoloLegenda2,
+         nome_output,
+         erroriY1=None, erroriY2=None):
+
+    # FONT
+    times_font = FontProperties(family='Times New Roman', style='normal')
+
+    plt.rcParams['font.family'] = 'serif'
+    plt.rcParams['font.serif'] = ['Times New Roman', 'DejaVu Serif']
+    plt.rcParams['mathtext.fontset'] = 'stix'
+
+    fig, ax = plt.subplots(figsize=(7, 5), dpi=300)
+
+    # CONTROLLO BARRE DI ERRORE
+    for nome, errore, dati in [
+        ("erroriY1", erroriY1, datiY1),
+        ("erroriY2", erroriY2, datiY2)
+    ]:
+        if errore is not None:
+            errore = np.asarray(errore, dtype=float)
+
+            if errore.shape != np.asarray(dati).shape:
+                raise ValueError(f"{nome} deve avere la stessa lunghezza dei dati!")
+
+            if not np.all(np.isfinite(errore)) or np.any(errore < 0):
+                raise ValueError(f"{nome} deve contenere valori finiti e non negativi!")
+
+    # PRIMA SERIE
+    ax.errorbar(
+        datiX, datiY1,
+        yerr=erroriY1,
+        color="#B22222",
+        alpha=0.8,
+        linewidth=0.8,
+        elinewidth=0.8,
+        capsize=2,
+        label=titoloLegenda1
+    )
+
+    # SECONDA SERIE
+    ax.errorbar(
+        datiX, datiY2,
+        yerr=erroriY2,
+        color="#00416D",
+        alpha=0.8,
+        linewidth=0.8,
+        elinewidth=0.8,
+        capsize=2,
+        label=titoloLegenda2
+    )
+
+    # TITOLI
+    ax.set_xlabel(titoloX, fontsize=16, labelpad=8)
+    ax.set_ylabel(titoloY, fontsize=16, labelpad=8)
+
+    ax.text(
+        0.5, 0.95, titoloPrincipale,
+        transform=ax.transAxes,
+        fontsize=13,
+        verticalalignment='top',
+        horizontalalignment='center'
+    )
+
+    # LIMITI DINAMICI
+    all_y = np.concatenate([datiY1, datiY2])
+
+    ymin, ymax = np.min(all_y), np.max(all_y)
+    yrange = ymax - ymin
+
+    ax.set_ylim(
+        ymin - 0.05 * yrange,
+        ymax + 0.35 * yrange
+    )
+
+    ax.set_xlim(
+        np.min(datiX) - 0.02 * (np.max(datiX) - np.min(datiX)),
+        np.max(datiX) + 0.02 * (np.max(datiX) - np.min(datiX))
+    )
+
+    # LEGENDA
+    ax.legend(
+        frameon=False,
+        fontsize=11,
+        loc='upper center',
+        bbox_to_anchor=(0.7, 0.88)
+    )
+
+    # TICK
+    ax.xaxis.set_major_locator(ticker.MaxNLocator(nbins=7))
+    ax.yaxis.set_major_locator(ticker.MaxNLocator(nbins=7))
+
+    ax.tick_params(
+        axis='both',
+        which='major',
+        labelsize=12,
+        direction='in',
+        top=False,
+        right=False
+    )
+
+    fig.canvas.draw()
+
+    for label in ax.get_xticklabels() + ax.get_yticklabels():
+        label.set_fontfamily('serif')
+        label.set_fontname('STIXGeneral')
+
+    # SALVATAGGIO
+    plt.tight_layout()
+
+    plt.savefig(
+        f'{nome_output}.jpg',
+        format='jpeg',
+        dpi=300
+    )
+
+    plt.close(fig)
+
+# >> SCATTERPLOT
+
+
+def scatterPlotV1(datiX, datiY, titoloPrincipale, titoloX, titoloY, titoloLegenda, nome_output):
+    # FONT
+    # Definizione esplicita delle proprietà del font Times New Roman
+    times_font = FontProperties(family='Times New Roman', style='normal')
+    times_dict = {'fontname': 'Times New Roman'}
+    # Configurazione globale di backup
+    plt.rcParams['font.family'] = 'serif'
+    plt.rcParams['font.serif'] = ['Times New Roman', 'DejaVu Serif']
+    plt.rcParams['mathtext.fontset'] = 'stix'
+    # Mantiene lo stile Times anche per formule matematiche
+
+    # Creazione della figura
+    fig, ax = plt.subplots(figsize=(5, 6), dpi=300)
+
+    # SCATTERPLOT
+    # Grafico a dispersione con punti adattati allo stile dell'istogramma
+    ax.scatter(datiX, datiY, color='#8ACDF9', alpha=0.8, edgecolors='#4F819D', linewidths=0.0, s=10, label=titoloLegenda)
+
+    # TITOLI
+    # Etichette degli assi e titolo interno
+    ax.set_xlabel(titoloX, fontsize=16, labelpad=8)
+    ax.set_ylabel(titoloY, fontsize=16, labelpad=8)
+    # Posizione del titolo (centrato in alto)
+    ax.text(0.5, 0.95, titoloPrincipale, 
+            transform=ax.transAxes, fontsize=13,
+            verticalalignment='top', horizontalalignment='center')
+    # Aumenta il limite Y massimo del 25% per creare spazio bianco in alto ( *1.25)
+    interval_max = max(ax.get_ylim()[1], ax.get_xlim()[1])
+    interval_min = min(ax.get_ylim()[0], ax.get_xlim()[0])
+    ax.set_ylim(interval_min, interval_max * 1.25)
+    ax.set_xlim(interval_min, interval_max * 1.25)
+    #stessa scala
+    ax.set_aspect('equal', adjustable='box')
+
+    # LEGENDA
+    # Impostazione della legenda (senza bordo/frame e centrata sotto il titolo)
+    ax.legend(frameon=False, fontsize=11, loc='upper center', bbox_to_anchor=(0.5, 0.88))
+
+    # TICK
+    # Gestione dei tick (max 6 punti per asse, tacche rivolte all'interno)
+    ax.xaxis.set_major_locator(ticker.MaxNLocator(nbins=5))
+    ax.yaxis.set_major_locator(ticker.MaxNLocator(nbins=5))
+    # RIMOZIONE tick in alto e a destra (top=False, right=False)
+    ax.tick_params(axis='both', which='major', labelsize=12, direction='in', top=False, right=False)
+    
+    # Forzatura del font sui numeri degli assi (tick labels)
+    fig.canvas.draw()  # Genera i tick prima di modificarne le proprietà
+    for label in ax.get_xticklabels() + ax.get_yticklabels():
+        label.set_fontfamily('serif')
+        label.set_fontname('STIXGeneral')
+
+    # SALVATAGGIO
+    # Layout e salvataggio
+    plt.tight_layout()
+    # Salvataggio in formato JPEG e risoluzione
+    plt.savefig(f'{nome_output}.jpg', format='jpeg', dpi=300)
+    #plt.show()
+    plt.close(fig)
+
+# ScatterPlotV2 utilizza dei limiti fissi, adatti per fare grafici identici su piu sistemi
+
+
+def scatterPlotV2(datiX, datiY, titoloPrincipale, titoloX, titoloY,
+         titoloLegenda, nome_output, xmin, xmax, ymin, ymax):
+
+    # FONT
+    times_font = FontProperties(family='Times New Roman', style='normal')
+    times_dict = {'fontname': 'Times New Roman'}
+
+    plt.rcParams['font.family'] = 'serif'
+    plt.rcParams['font.serif'] = ['Times New Roman', 'DejaVu Serif']
+    plt.rcParams['mathtext.fontset'] = 'stix'
+
+    # CREAZIONE FIGURA
+    fig, ax = plt.subplots(figsize=(7, 5), dpi=300)
+
+    # GRAFICO
+    # ax.plot(
+    #     datiX,
+    #     datiY,
+    #     color="#B22222",
+    #     alpha=0.8,
+    #     linewidth=0.8,
+    #     label=titoloLegenda
+    # )
+    ax.scatter(datiX, datiY, color='#8ACDF9', alpha=0.8, edgecolors='#4F819D', linewidths=0.0, s=10, label=titoloLegenda)
+
+    # TITOLI
+    ax.set_xlabel(titoloX, fontsize=16, labelpad=8)
+    ax.set_ylabel(titoloY, fontsize=16, labelpad=8)
+
+    ax.text(
+        0.5, 0.95, titoloPrincipale,
+        transform=ax.transAxes,
+        fontsize=13,
+        verticalalignment='top',
+        horizontalalignment='center'
+    )
+
+    # LIMITI FISSI
+    #ymin, ymax = np.min(datiY), np.max(datiY)
+    yrange = ymax - ymin
+    # if yrange == 0:
+    #     yrange = max(abs(ymin), 1.0)
+
+    xrange = xmax - xmin
+    # if xrange == 0:
+    #     xrange = max(abs(np.min(datiX)), 1.0)
+
+    ax.set_ylim(
+        ymin - 0.05 * yrange,
+        ymax + 0.35 * yrange
+    )
+    ax.set_xlim(
+        xmin - 0.02 * xrange,
+        xmax + 0.02 * xrange
+    )
+
+    # LEGENDA
+    ax.legend(
+        frameon=False,
+        fontsize=11,
+        loc='upper center',
+        bbox_to_anchor=(0.7, 0.88)
+    )
+
+    # TICK
+    ax.xaxis.set_major_locator(ticker.MaxNLocator(nbins=7))
+    ax.yaxis.set_major_locator(ticker.MaxNLocator(nbins=7))
+
+    ax.tick_params(
+        axis='both',
+        which='major',
+        labelsize=12,
+        direction='in',
+        top=False,
+        right=False
+    )
+
+    # FONT DEI TICK
+    fig.canvas.draw()
+
+    for label in ax.get_xticklabels() + ax.get_yticklabels():
+        label.set_fontfamily('serif')
+        label.set_fontname('STIXGeneral')
+
+    # SALVATAGGIO
+    plt.tight_layout()
+
+    plt.savefig(
+        f'{nome_output}.jpg',
+        format='jpeg',
+        dpi=300
+    )
+
+    plt.close(fig)
+
+def scatterPlotV3(
+    datiX,
+    datiY,
+    titoloPrincipale,
+    titoloX,
+    titoloY,
+    titoloLegenda,
+    nome_output
+):
+    # 1. PREPARAZIONE DEI DATI
+    datiX = np.asarray(datiX, dtype=float).flatten()
+    datiY = np.asarray(datiY, dtype=float).flatten()
+    if len(datiX) != len(datiY):
+        raise ValueError(
+            "I vettori datiX e datiY devono avere la stessa lunghezza."
+        )
+    # Eliminiamo eventuali coppie contenenti NaN o infiniti
+    maschera = np.isfinite(datiX) & np.isfinite(datiY)
+    datiX = datiX[maschera]
+    datiY = datiY[maschera]
+    if len(datiX) == 0:
+        raise ValueError(
+            "Nessuna coppia di dati valida da rappresentare."
+        )
+    # 2. CONFIGURAZIONE FONT
+    plt.rcParams['font.family'] = 'serif'
+    plt.rcParams['font.serif'] = [
+        'Times New Roman',
+        'DejaVu Serif'
+    ]
+    plt.rcParams['mathtext.fontset'] = 'stix'
+    # 3. CREAZIONE FIGURA
+    fig = plt.figure(figsize=(8, 8), dpi=300)
+    # Creazione esplicita della box quadrata.
+    # Lasciamo spazio sopra per titolo e legenda.
+    ax = fig.add_axes([
+        0.17,   # margine sinistro
+        0.14,   # margine inferiore
+        0.70,   # larghezza
+        0.70    # altezza
+    ])
+    # 4. SCATTERPLOT
+    scatter = ax.scatter(
+        datiX,
+        datiY,
+        color='#8ACDF9',
+        alpha=0.8,
+        edgecolors='#4F819D',
+        linewidths=0.2,
+        s=14,
+        label=titoloLegenda
+    )
+    # 5. LIMITI DEGLI ASSI: IDENTICI PER X E Y
+    # Consideriamo contemporaneamente tutti i valori X e Y
+    valore_min = min(
+        np.min(datiX),
+        np.min(datiY)
+    )
+    valore_max = max(
+        np.max(datiX),
+        np.max(datiY)
+    )
+    intervallo = valore_max - valore_min
+    # Margine del 5% rispetto all'intervallo complessivo
+    if intervallo > 0:
+        margine = 0.05 * intervallo
+    else:
+        margine = max(abs(valore_min) * 0.05, 1.0)
+    limite_min = valore_min - margine
+    limite_max = valore_max + margine
+    # Impostiamo rigorosamente gli stessi limiti
+    ax.set_xlim(limite_min, limite_max)
+    ax.set_ylim(limite_min, limite_max)
+    # Box quadrata e proporzioni identiche
+    ax.set_aspect('equal', adjustable='box')
+    # 6. ETICHETTE DEGLI ASSI
+    ax.set_xlabel(
+        titoloX,
+        fontsize=16,
+        labelpad=12
+    )
+    ax.set_ylabel(
+        titoloY,
+        fontsize=16,
+        labelpad=12
+    )
+    # 7. TITOLO PRINCIPALE
+    fig.suptitle(
+        titoloPrincipale,
+        fontsize=14,
+        fontname='Times New Roman',
+        y=0.975,
+        horizontalalignment='center'
+    )
+    # 8. LEGENDA
+    fig.legend(
+        handles=[scatter],
+        labels=[titoloLegenda],
+        loc='upper center',
+        bbox_to_anchor=(0.52, 0.925),
+        frameon=False,
+        fontsize=12,
+        markerscale=1.3
+    )
+    # 9. TICKS
+    ax.xaxis.set_major_locator(
+        ticker.MaxNLocator(nbins=6)
+    )
+    ax.yaxis.set_major_locator(
+        ticker.MaxNLocator(nbins=6)
+    )
+    ax.tick_params(
+        axis='both',
+        which='major',
+        labelsize=12,
+        direction='in',
+        length=5,
+        width=1,
+        top=False,
+        right=False
+    )
+    # Evitiamo notazioni scientifiche con offset automatici
+    ax.ticklabel_format(
+        axis='both',
+        style='plain',
+        useOffset=False
+    )
+    # Font dei numeri sugli assi
+    for label in ax.get_xticklabels() + ax.get_yticklabels():
+        label.set_fontname('STIXGeneral')
+    # 10. BORDI DELLA BOX
+    for spine in ax.spines.values():
+        spine.set_linewidth(1.0)
+    # 11. SALVATAGGIO
+    # Creiamo automaticamente la directory se non esiste
+    directory = os.path.dirname(nome_output)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    # Evitiamo di duplicare l'estensione
+    nome_base = os.path.splitext(nome_output)[0]
+    percorso_finale = nome_base + '.jpg'
+    fig.savefig(
+        percorso_finale,
+        format='jpeg',
+        dpi=300,
+        bbox_inches='tight',
+        pad_inches=0.15
+    )
+    plt.close(fig)
+    print(
+        f"Scatterplot salvato correttamente: {percorso_finale}"
+    )
+    
+# >> MAPS
+
+#https://matplotlib.org/stable/users/explain/colors/colormaps.html
+
+def colormap_per_walker(final_lattice, step, color, nome_output):
+    # FONT
+    # Definizione esplicita delle proprietà del font Times New Roman
+    times_font = FontProperties(family='Times New Roman', style='normal')
+    # Configurazione globale di backup
+    plt.rcParams['font.family'] = 'serif'
+    plt.rcParams['font.serif'] = ['Times New Roman', 'DejaVu Serif']
+    plt.rcParams['mathtext.fontset'] = 'stix'
+    # Mantiene lo stile Times anche per formule matematiche
+
+    #plt.register_cmap(name='viridis', cmap=cmaps.viridis)
+    #plt.set_cmap(cmaps.viridis)
+
+    #img=mpimg.imread('stinkbug.png')
+    #lum_img = np.flipud(img[:,:,0])
+    #imgplot = plt.pcolormesh(lum_img)
+
+    # Generazione dello snapshot
+    #Alternativamente posso decidere io i colori per l'oggetto cmap
+    n_particles = int(np.max(final_lattice))
+    base_cmap = plt.get_cmap(color, max(n_particles, 1))
+    colors = ['white'] + [base_cmap(i) for i in range(max(n_particles, 1))]
+    cmap = ListedColormap(colors)
+    norm = BoundaryNorm(np.arange(-0.5, max(n_particles, 1)+1.5, 1), cmap.N)
+    fig, ax = plt.subplots(figsize=(5, 5), dpi=300) #figure and axes
+    im = ax.imshow(final_lattice, cmap=cmap, norm=norm, interpolation='nearest', origin='lower')
+    ax.set_title(f"DLA cluster after {step} particles", fontsize=12)
+
+    # LEGENDA
+    ticks = np.unique(np.linspace(0, n_particles, min(6, n_particles+1), dtype=int))
+    cbar = fig.colorbar(im, ax=ax, ticks=ticks)
+    cbar.set_label("Aggregation order (0 = empty site)", fontsize=10)
+
+    # SALVATAGGIO
+    plt.tight_layout()
+    plt.savefig(f"{nome_output}.jpg", format='jpeg', dpi=300, bbox_inches='tight')
+    #plt.show()
+    plt.close(fig)
+
+def colormap_per_walker_toVideo(final_lattice, step, color, nome_output):
+    # FONT
+    # Definizione esplicita delle proprietà del font Times New Roman
+    times_font = FontProperties(family='Times New Roman', style='normal')
+    # Configurazione globale di backup
+    plt.rcParams['font.family'] = 'serif'
+    plt.rcParams['font.serif'] = ['Times New Roman', 'DejaVu Serif']
+    plt.rcParams['mathtext.fontset'] = 'stix'
+    # Mantiene lo stile Times anche per formule matematiche
+
+    #plt.register_cmap(name='viridis', cmap=cmaps.viridis)
+    #plt.set_cmap(cmaps.viridis)
+
+    #img=mpimg.imread('stinkbug.png')
+    #lum_img = np.flipud(img[:,:,0])
+    #imgplot = plt.pcolormesh(lum_img)
+
+    # Generazione dello snapshot
+    #Alternativamente posso decidere io i colori per l'oggetto cmap
+    n_particles = int(np.max(final_lattice))
+    base_cmap = plt.get_cmap(color, max(n_particles, 1))
+    colors = ['white'] + [base_cmap(i) for i in range(max(n_particles, 1))]
+    cmap = ListedColormap(colors)
+    norm = BoundaryNorm(np.arange(-0.5, max(n_particles, 1)+1.5, 1), cmap.N)
+    fig, ax = plt.subplots(figsize=(5, 5), dpi=300) #figure and axes
+    im = ax.imshow(final_lattice, cmap=cmap, norm=norm, interpolation='nearest', origin='lower')
+    ax.set_title(f"DLA cluster after {step} particles", fontsize=12)
+
+    # LEGENDA
+    ticks = np.unique(np.linspace(0, n_particles, min(6, n_particles+1), dtype=int))
+    cbar = fig.colorbar(im, ax=ax, ticks=ticks)
+    cbar.set_label("Aggregation order (0 = empty site)", fontsize=10)
+
+    # SALVATAGGIO
+    # plt.tight_layout()
+    # plt.savefig(f"{nome_output}.jpg", format='jpeg', dpi=300, bbox_inches='tight')
+    # #plt.show()
+    # plt.close(fig)
+
+    plt.tight_layout()
+
+    # Render in memory instead of saving a file locally
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=300, bbox_inches="tight")
+    buf.seek(0)
+    img_array = np.array(Image.open(buf).convert("RGB"))
+    buf.close()
+    plt.close(fig)
+
+    return img_array
+
+def colormap_walkers_toVideo(walker_trajectories, mcstep, xmax, nmcs, color, dx):
+    trajectories = np.asarray(walker_trajectories, dtype=np.float32)
+    if trajectories.ndim != 2:
+        raise ValueError("walker_trajectories deve essere bidimensionale.")
+    n_recorded, M = trajectories.shape
+    if M < 1:
+        raise ValueError("Deve esserci almeno un walker.")
+    if nmcs < 1 or xmax < 0 or dx <= 0:
+        raise ValueError("nmcs, xmax e dx devono essere validi.")
+    if not (0 <= mcstep <= nmcs):
+        raise ValueError("mcstep deve essere compreso tra 0 e nmcs.")
+    nsteps = min(n_recorded, mcstep + 1, nmcs)
+    if nsteps == 0:
+        raise ValueError("Nessuna traiettoria disponibile.")
+    data = trajectories[:nsteps, :]
+    if np.isinf(data).any():
+        raise ValueError("Le traiettorie non possono contenere valori infiniti.")
+    x_values_all = data[np.isfinite(data)]
+    if x_values_all.size > 0:
+        xmin_plot = dx * np.floor(min(-xmax, np.min(x_values_all)) / dx)
+        xmax_plot = dx * np.ceil(max(xmax, np.max(x_values_all)) / dx)
+    else:
+        xmin_plot = -xmax
+        xmax_plot = xmax
+    nx = int(round((xmax_plot - xmin_plot) / dx)) + 1
+    xmax_grid = xmin_plot + (nx - 1) * dx
+    dtype = np.uint8 if M <= 255 else np.uint16
+    occupancy = np.zeros((nsteps, nx), dtype=dtype)
+    for walker in range(M):
+        x_positions = data[:, walker]
+        valid = np.isfinite(x_positions)
+        x_values = x_positions[valid]
+        t_values = np.arange(nsteps)[valid]
+        x_indices = np.rint((x_values - xmin_plot) / dx).astype(int)
+        x_indices = np.clip(x_indices, 0, nx - 1)
+        np.add.at(occupancy, (t_values, x_indices), 1)
+    base_cmap = plt.get_cmap(color, M)
+    cmap = ListedColormap([base_cmap(i) for i in range(M)])
+    occupancy_masked = np.ma.masked_equal(occupancy, 0)
+    cmap.set_bad("white")
+    norm = BoundaryNorm(np.arange(0.5, M + 1.5, 1), cmap.N)
+    plt.rcParams["font.family"] = "serif"
+    plt.rcParams["font.serif"] = ["Times New Roman", "DejaVu Serif"]
+    plt.rcParams["mathtext.fontset"] = "stix"
+    fig, ax = plt.subplots(figsize=(4, 3), dpi=80)
+    im = ax.imshow(occupancy_masked, cmap=cmap, norm=norm, interpolation="nearest", origin="upper", aspect="auto", extent=(xmin_plot-dx/2, xmax_grid+dx/2, nsteps-0.5, -0.5))
+    ax.set_xlabel("x", fontsize=10)
+    ax.set_ylabel("Monte Carlo step", fontsize=10)
+    ax.set_title(f"Trajectories of {M} walkers (MC step = {mcstep})", fontsize=10)
+    ax.set_xlim(xmin_plot-dx/2, xmax_grid+dx/2)
+    ax.set_ylim(nmcs-0.5, -0.5)
+    ax.set_xticks(np.linspace(xmin_plot, xmax_grid, min(8, nx)))
+    ax.set_yticks(np.unique(np.linspace(0, nmcs-1, min(8, nmcs), dtype=int)))
+    ticks = np.unique(np.linspace(1, M, min(6, M), dtype=int))
+    cbar = fig.colorbar(im, ax=ax, ticks=ticks, boundaries=np.arange(0.5, M+1.5, 1))
+    cbar.set_label("Number of overlapping walkers", fontsize=9)
+    plt.tight_layout()
+    fig.canvas.draw()
+    img_array = np.asarray(fig.canvas.buffer_rgba())[:, :, :3].copy()
+    plt.close(fig)
+    return img_array
+
+def snapshot(final_lattice, T, step, color, nome_output):
+    # FONT
+    # Definizione esplicita delle proprietà del font Times New Roman
+    times_font = FontProperties(family='Times New Roman', style='normal')
+    # Configurazione globale di backup
+    plt.rcParams['font.family'] = 'serif'
+    plt.rcParams['font.serif'] = ['Times New Roman', 'DejaVu Serif']
+    plt.rcParams['mathtext.fontset'] = 'stix'
+    # Mantiene lo stile Times anche per formule matematiche
+
+
+    #plt.register_cmap(name='viridis', cmap=cmaps.viridis)
+    #plt.set_cmap(cmaps.viridis)
+
+    #img=mpimg.imread('stinkbug.png')
+    #lum_img = np.flipud(img[:,:,0])
+    #imgplot = plt.pcolormesh(lum_img)
+
+    # Generazione dello snapshot
+    #Alternativamente posso decidere io i colori per l'oggetto cmap
+    #cmap = ListedColormap(['#00416D', '#B22222']) 
+    fig, ax = plt.subplots(figsize=(5, 5), dpi=300) #figure and axes
+    ax.imshow(final_lattice, cmap=color,
+                interpolation='nearest')
+    ax.set_title(f"Spin configuration for $T = {T:.2f}$",
+                fontsize=12)
+
+    # LEGENDA
+    cmap = plt.get_cmap(color)
+    legenda = [
+        Patch(facecolor=cmap(1.0), label=r"$s_i = +1$"),
+        Patch(facecolor=cmap(0.0), label=r"$s_i = -1$")
+    ]
+    ax.legend(handles=legenda,
+            loc='upper center',
+            bbox_to_anchor=(0.5, -0.08),
+            ncol=2,
+            frameon=False,
+            fontsize=12)
+    
+    # SALVATAGGIO
+    plt.tight_layout()
+    plt.savefig(f"{nome_output}.jpg",
+                format='jpeg', dpi=300, bbox_inches='tight')
+    #plt.show()
+    plt.close(fig)
+
+def snapshot_berlin(final_lattice, T, step, nome_output):
+    # FONT
+    # Definizione esplicita delle proprietà del font Times New Roman
+    times_font = FontProperties(family='Times New Roman', style='normal')
+    # Configurazione globale di backup
+    plt.rcParams['font.family'] = 'serif'
+    plt.rcParams['font.serif'] = ['Times New Roman', 'DejaVu Serif']
+    plt.rcParams['mathtext.fontset'] = 'stix'
+    # Mantiene lo stile Times anche per formule matematiche
+
+
+    #plt.register_cmap(name='viridis', cmap=cmaps.viridis)
+    #plt.set_cmap(cmaps.viridis)
+
+    #img=mpimg.imread('stinkbug.png')
+    #lum_img = np.flipud(img[:,:,0])
+    #imgplot = plt.pcolormesh(lum_img)
+
+    # Generazione dello snapshot
+    #Alternativamente posso decidere io i colori per l'oggetto cmap
+    #cmap = ListedColormap(['#00416D', '#B22222']) 
+    fig, ax = plt.subplots(figsize=(5, 5), dpi=300) #figure and axes
+    ax.imshow(final_lattice, cmap='berlin',
+                interpolation='nearest')
+    ax.set_title(f"Spin configuration for $T = {T:.2f}$",
+                fontsize=12)
+
+    # LEGENDA
+    cmap = plt.get_cmap('berlin')
+    legenda = [
+        Patch(facecolor=cmap(1.0), label=r"$s_i = +1$"),
+        Patch(facecolor=cmap(0.0), label=r"$s_i = -1$")
+    ]
+    ax.legend(handles=legenda,
+            loc='upper center',
+            bbox_to_anchor=(0.5, -0.08),
+            ncol=2,
+            frameon=False,
+            fontsize=12)
+    
+    # SALVATAGGIO
+    plt.tight_layout()
+    plt.savefig(f"{nome_output}.jpg",
+                format='jpeg', dpi=300, bbox_inches='tight')
+    #plt.show()
+    plt.close(fig)
+
+#snapshot in viridis
+def snapshot_viridis(final_lattice, T, step, nome_output):
+    # FONT
+    # Definizione esplicita delle proprietà del font Times New Roman
+    times_font = FontProperties(family='Times New Roman', style='normal')
+    # Configurazione globale di backup
+    plt.rcParams['font.family'] = 'serif'
+    plt.rcParams['font.serif'] = ['Times New Roman', 'DejaVu Serif']
+    plt.rcParams['mathtext.fontset'] = 'stix'
+    # Mantiene lo stile Times anche per formule matematiche
+
+
+    #plt.register_cmap(name='viridis', cmap=cmaps.viridis)
+    #plt.set_cmap(cmaps.viridis)
+
+    #img=mpimg.imread('stinkbug.png')
+    #lum_img = np.flipud(img[:,:,0])
+    #imgplot = plt.pcolormesh(lum_img)
+
+    # Generazione dello snapshot
+    #Alternativamente posso decidere io i colori per l'oggetto cmap
+    #cmap = ListedColormap(['#00416D', '#B22222']) 
+    fig, ax = plt.subplots(figsize=(5, 5), dpi=300) #figure and axes
+    ax.imshow(final_lattice, cmap='viridis',
+                interpolation='nearest')
+    ax.set_title(f"Spin configuration for $T = {T:.2f}$",
+                fontsize=12)
+
+    # LEGENDA
+    cmap = plt.get_cmap('viridis')
+    legenda = [
+        Patch(facecolor=cmap(1.0), label=r"$s_i = +1$"),
+        Patch(facecolor=cmap(0.0), label=r"$s_i = -1$")
+    ]
+    ax.legend(handles=legenda,
+            loc='upper center',
+            bbox_to_anchor=(0.5, -0.08),
+            ncol=2,
+            frameon=False,
+            fontsize=12)
+    
+    # SALVATAGGIO
+    plt.tight_layout()
+    plt.savefig(f"{nome_output}.jpg",
+                format='jpeg', dpi=300, bbox_inches='tight')
+    #plt.show()
+    plt.close(fig)
+
+def crea_video_da_immagini(lista_immagini, fps, video_output):
+    if not lista_immagini:
+        print("La lista delle immagini è vuota!")
+        return
+
+    # Leggi la prima immagine per ricavare larghezza e altezza (risoluzione)
+    frame_esempio = cv2.imread(lista_immagini[0])
+    if frame_esempio is None:
+        print(f"Errore nella lettura del file: {lista_immagini[0]}")
+        res = None
+        return
+        
+    altezza, larghezza, canali = frame_esempio.shape
+
+    # Imposta il codec video per il formato .mp4 ('mp4v' è ampiamente compatibile)
+    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+    
+    # Inizializza l'oggetto VideoWriter
+    video_writer = cv2.VideoWriter(video_output, fourcc, fps, (larghezza, altezza))
+
+    print(f"Sto generando il video ({video_output})...")
+    
+    for nome_file in lista_immagini:
+        frame = cv2.imread(nome_file)
+        if frame is not None:
+            video_writer.write(frame)  # Scrive il frame nel video
+        else:
+            print(f"Attenzione: impossibile leggere {nome_file}, saltato.")
+
+    # Rilascia e chiude il file video
+    video_writer.release()
+    print("Video completato e salvato con successo!")
+
+    # Facoltativo: elimina i file JPG temporanei dopo aver fatto il video
+    for nome_file in lista_immagini:
+        if os.path.exists(nome_file):
+            os.remove(nome_file)
+
+def crea_video_da_array(lista_array, fps, video_output):
+    if not lista_array:
+        print("La lista delle immagini è vuota!")
+        return
+
+    # Ricava altezza e larghezza dal primo array (shape: H, W, C)
+    altezza, larghezza, _ = lista_array[0].shape
+
+    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    video_writer = cv2.VideoWriter(video_output, fourcc, fps, (larghezza, altezza))
+
+    print(f"Sto generando il video ({video_output})...")
+
+    for frame_rgb in lista_array:
+        # Assicura che ogni frame abbia esattamente le stesse dimensioni del primo
+        if (frame_rgb.shape[1], frame_rgb.shape[0]) != (larghezza, altezza):
+            frame_rgb = cv2.resize(frame_rgb, (larghezza, altezza))
+
+        # Converte da RGB a BGR per OpenCV
+        frame_bgr = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR)
+        video_writer.write(frame_bgr)
+
+    video_writer.release()
+    print("Video completato e salvato con successo!")
+
+def video_from_path(sampled_path, color):
+    
+
+# >> ANALYSIS
+
+
+@njit
+def calc_error_bar(data, n_seeds):
+    # Rimozione del transiente, non serve
+    data = np.asarray(data, dtype=np.float64)
+    n = len(data)
+    # Check
+    #print(f"La lunghezza di qualsiasi cosa stia calcolando le error bar è: {n}")
+    #print(f"Valore per cui dividere la deviazione = {n} e {n_seeds}")
+    if n < 2:
+        raise ValueError("Servono almeno due misurazioni!")
+    # Deviazione standard campionaria
+    sigma = np.std(data) * np.sqrt(n / (n - 1))
+    # Errore statistico sulla media
+    error = sigma / np.sqrt(n)
+    return error
+
+#@timeit
+@njit
+def _calc_autocorrelation_numba(E, max_lag):
+    delta_E = E - np.mean(E)
+    normalize = np.sum(delta_E**2)
+    # Calcolo dell'autocorrelazione
+    rho = np.empty(max_lag, dtype=np.float64)
+    step_totali = len(E)
+    for k in range(max_lag):
+        if k < step_totali:
+            somma = np.dot(delta_E[:step_totali-k], delta_E[k:])
+            rho[k] = somma / normalize
+        else:
+            rho[k] = 0.0
+    return rho
+
+@timeit
+def _calc_autocorrelation_fft(E, max_lag):
+
+    E = np.asarray(E, dtype=np.float64)
+
+    N = len(E)
+
+    # Sottrazione della media
+    delta_E = E - np.mean(E)
+
+    # Normalizzazione identica alla tua formula
+    normalize = np.sum(delta_E**2)
+
+    # Output
+    rho = np.zeros(max_lag, dtype=np.float64)
+
+    # Numero di lag effettivamente calcolabili
+    n_lags = min(max_lag, N)
+
+    if n_lags == 0:
+        return rho
+
+    # Zero-padding: lunghezza FFT >= 2*N - 1
+    n_fft = 1 << (2 * N - 2).bit_length()
+
+    # FFT
+    fft_E = np.fft.rfft(delta_E, n=n_fft)
+
+    # Spettro di potenza
+    power_spectrum = fft_E * np.conjugate(fft_E)
+
+    # Trasformata inversa
+    autocorr = np.fft.irfft(power_spectrum, n=n_fft)
+
+    # Normalizzazione
+    rho[:n_lags] = autocorr[:n_lags] / normalize
+
+    return rho
+
+#@njit
+@timeit
+def calc_autocorrelation(E_history, max_lag):
+    E = np.asarray(E_history, dtype=float)
+    step_totali = len(E)
+
+    # Controlli
+    if step_totali != max_lag + 1:
+        print(f"-calc_autocorrelation, attenzione step_totali={step_totali} != max_lag={max_lag+1}")
+    if step_totali < 2:
+        raise ValueError("-calc_autocorrelation, servono almeno due valori di energia!")
+    if np.var(E) == 0:
+        raise ValueError("-calc_autocorrelation, la varianza dell'energia è nulla!")
+    
+    # Calcolo dell'autocorrelazione
+    rho = _calc_autocorrelation_fft(E, max_lag)
+    lag = np.arange(max_lag)
+
+    print(f"-calc_autocorrelation, len(rho)={len(rho)}, len(lag)={len(lag)}")
+
+    return rho
+
+
+@timeit
+def fit_funzione(dati, f, p0):
+    # Estrazione dei dati
+    dati_arr = np.asarray(dati, dtype=float)
+    x = dati_arr[:, 0]
+    y = dati_arr[:, 1]
+
+    # Modello con A fissato a 1: 1 * f(x, B) + C -> togliere A
+    def modello(x, A, B, C):
+        return A*f(x, B) + C
+    # Fit (ora ottimizza solo B e C)
+    parametri, covarianza = curve_fit(
+        modello,
+        x,
+        y,
+        p0=p0,
+        maxfev=20000
+    )
+    return parametri
+
+@njit
+def f_esponenziale(x, B):
+    return np.exp(-B*x)
