@@ -29,3 +29,10 @@ If history of /main and origin/main is not the same:
 git push --force-with-lease origin main
 git fetch origin
 git status -s
+
+Connect easier with Github:
+ssh-keygen -t ed25519 -C "email@esempio.com"
+cat ~/.ssh/id_ed25519.pub
+Copy string and past it on github. Then:
+git remote set-url origin git@github.com:Emanuele87P/path-integral-monte-carlo-on-harmonic-oscillator.git
+
