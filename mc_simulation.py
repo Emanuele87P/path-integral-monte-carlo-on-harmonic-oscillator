@@ -6,10 +6,6 @@ import make_graphs as mg
 import numpy as np
 from scipy.linalg import eigh
 
-DIRECTORY = "/home/emanuele/Magistrale/LAB_COMP_I/Path_integrals"
-VIDEO_FPS = 8
-VIDEO_TARGET_FRAMES = 200 
-
 # For quantum harmonic oscillator in 1D
 XMAX=4
 M=200
@@ -52,8 +48,6 @@ def separa_stampa(func):
 def f_esponenziale(x, B):
     return np.exp(-B*x)
 
-# NUOVA PARTE 1: base polinomiale per il metodo GEVP.
-# POSIZIONE: subito dopo f_esponenziale, prima delle funzioni della simulazione.
 @njit
 def basis(x,d,g):
     g[0]=1.0
@@ -105,22 +99,6 @@ def random_path(x_max, M):
 #@njit
 @separa_stampa
 def run_simulation(B, path, nmcs, mc_length, XMAX, calcola_eccitati):
-    """Esegue la simulazione e registra energia e funzione d'onda fondamentale.
-
-    I correlatori e l'istogramma 2D necessari agli stati eccitati vengono
-    accumulati soltanto quando calcola_eccitati=True.
-    """
-    # CONTROLS
-    if nmcs <= 0:
-        raise ValueError("nmcs deve essere positivo.")
-    if len(path) <= 0:
-        raise ValueError("path deve contenere almeno un punto.")
-    if B <= 0 or XMAX <= 0:
-        raise ValueError("B e XMAX devono essere positivi.")
-    if mc_length < 0:
-        raise ValueError("mc_length non può essere negativo.")
-    if d < 1:
-        raise ValueError("d deve essere almeno 1.")
 
     # PARAMETERS
     M=len(path)
@@ -156,8 +134,6 @@ def run_simulation(B, path, nmcs, mc_length, XMAX, calcola_eccitati):
                         b=int((path[(t+k)%M]+XMAX)/dx)
                         if 0<=b<n_bin:
                             mat[a,b]+=1
-            # NUOVA PARTE 3: correlatori C e C_k per il GEVP.
-            # POSIZIONE: dentro il ciclo sui punti del path, dopo l'istogramma 2D.
             # C misura <x(t)^i x(t)^j>; C_k misura <x(t)^i x(t+k2)^j>.
             if calcola_eccitati:
                 basis(path[t],d,g0)
@@ -172,7 +148,6 @@ def run_simulation(B, path, nmcs, mc_length, XMAX, calcola_eccitati):
         psi0 = np.sqrt(psi0/norm_psi0)
 
     print(f"ciclo completato: last mc_step {mc_step} == nmcs {nmcs}")
-    # NUOVA PARTE 4: vengono restituite anche le matrici GEVP, normalizzate
     # per il numero di misure (nmcs*M), come nel secondo codice.
     return energy_history, psi0, mat, path, C/(nmcs*M), C_k/(nmcs*M), acc_counter
 
@@ -263,14 +238,6 @@ def taratura(path, nmcs, nmcs_eq, n_lengths):
     y=np.empty(len(x)) # pre allocamento
     compare = np.full(n_lengths, 0.5)
 
-    # CONTROLS
-    if nmcs<=0 or nmcs_eq<0:
-        raise ValueError("nmcs deve essere positivo e nmcs_eq non negativo.")
-    if B<=0 or M<=0:
-        raise ValueError("B e la lunghezza di path devono essere positivi.")
-    if n_lengths<2:
-        raise ValueError("n_lengths deve essere almeno 2.")
-    
     for i in range(n_lengths):
         acc_counter=0
         if nmcs_eq != 0:
@@ -319,20 +286,6 @@ def energy_vs_B(mc_length, nmcs, nmcs_eq, B_i, B_f, delta_B, n_seeds):
 
     # PARAMETERS
     vs = "B"
-
-    #CONTROLS
-    if M <= 0 or XMAX <= 0:
-        raise ValueError("M e XMAX devono essere positivi.")
-
-    if nmcs <= 0 or nmcs_eq < 0:
-        raise ValueError("nmcs deve essere positivo e nmcs_eq non negativo.")
-    if n_seeds < 2:
-        raise ValueError("Servono almeno 2 seed per calcolare l'errore statistico.")
-    if mc_length <= 0:
-        raise ValueError("mc_length deve essere positivo.")
-    if B_i <= 0 or B_f < B_i or delta_B <= 0:
-        raise ValueError("Intervallo di B non valido.")
-    # Check that the B interval is compatible with delta_B
     n_intervals = (B_f - B_i) / delta_B
     if not np.isclose(n_intervals, round(n_intervals)):
         raise ValueError(
@@ -481,12 +434,6 @@ def energy_vs_step(mc_length, nmcs, nmcs_eq, n_seeds, max_lag):
     tau=k*B/M
     tau_2=k2*B/M
 
-    # CONTROLS
-    if M<=0 or n_seeds<=0 or nmcs<=0 or nmcs_eq<0:
-        raise ValueError("M, n_seeds e nmcs devono essere positivi; nmcs_eq deve essere non negativo.")
-    if B<=0 or XMAX<=0:
-        raise ValueError("B e XMAX devono essere positivi.")
-
     # OBSERVABLES
     energy_hist = np.zeros(nmcs)
     energy_cols = []
@@ -610,12 +557,14 @@ def energy_vs_step(mc_length, nmcs, nmcs_eq, n_seeds, max_lag):
 
 def make_video(mc_length, n_walkers_sampled, nmcs, nmcs_eq, color):
     path = random_path(XMAX, M)
+    fps = 8
+    target_frames = 200 
     
     # IMPOSTAZIONI VIDEO
     # Per evitare lo zero, risultante dal comando //, prendiamo 1.
-    intervallo_snapshot = max(1, nmcs // VIDEO_TARGET_FRAMES)
+    intervallo_snapshot = max(1, nmcs // target_frames)
     # In vsT conserviamo soltanto gli ultimi 8 frame (circa 1 secondo).
-    da_step = max(0, nmcs - VIDEO_FPS * intervallo_snapshot)
+    da_step = max(0, nmcs - fps * intervallo_snapshot)
     walkers_sampled=np.linspace(0, M, n_walkers_sampled, endpoint=False, dtype=int)
     total_path_sampled = []
     
