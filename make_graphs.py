@@ -204,11 +204,7 @@ def plot1(datiX, datiY, titoloPrincipale, titoloX, titoloY,
 
     plt.close(fig)
 
-def plot1error(datiX, datiY,
-         titoloPrincipale, titoloX, titoloY,
-         titoloLegenda,
-         nome_output,
-         erroriY1=None):
+def plot1error(datiX, datiY, titoloPrincipale, titoloX, titoloY, titoloLegenda, nome_output, erroriY1):
 
     # FONT
     times_font = FontProperties(family='Times New Roman', style='normal')
@@ -821,7 +817,6 @@ def scatterPlotV3(
 # >> MAPS
 
 #https://matplotlib.org/stable/users/explain/colors/colormaps.html
-
 def colormap_per_walker(final_lattice, step, color, nome_output):
     # FONT
     # Definizione esplicita delle proprietà del font Times New Roman
@@ -914,6 +909,7 @@ def colormap_per_walker_toVideo(final_lattice, step, color, nome_output):
 
 def colormap_walkers_toVideo(walker_trajectories, mcstep, xmax, nmcs, color, dx):
     trajectories = np.asarray(walker_trajectories, dtype=np.float32)
+
     if trajectories.ndim != 2:
         raise ValueError("walker_trajectories deve essere bidimensionale.")
     n_recorded, M = trajectories.shape
@@ -956,7 +952,9 @@ def colormap_walkers_toVideo(walker_trajectories, mcstep, xmax, nmcs, color, dx)
     plt.rcParams["font.family"] = "serif"
     plt.rcParams["font.serif"] = ["Times New Roman", "DejaVu Serif"]
     plt.rcParams["mathtext.fontset"] = "stix"
-    fig, ax = plt.subplots(figsize=(4, 3), dpi=80)
+
+    fig, ax = plt.subplots(figsize=(5, 5), dpi=300)
+
     im = ax.imshow(occupancy_masked, cmap=cmap, norm=norm, interpolation="nearest", origin="upper", aspect="auto", extent=(xmin_plot-dx/2, xmax_grid+dx/2, nsteps-0.5, -0.5))
     ax.set_xlabel("x", fontsize=10)
     ax.set_ylabel("Monte Carlo step", fontsize=10)
@@ -1067,7 +1065,6 @@ def snapshot_berlin(final_lattice, T, step, nome_output):
                 format='jpeg', dpi=300, bbox_inches='tight')
     #plt.show()
     plt.close(fig)
-
 #snapshot in viridis
 def snapshot_viridis(final_lattice, T, step, nome_output):
     # FONT
@@ -1179,14 +1176,121 @@ def crea_video_da_array(lista_array, fps, video_output):
     video_writer.release()
     print("Video completato e salvato con successo!")
 
-def video_from_path(sampled_path, color):
-    
+
+def crea_video_da_array_2(lista_array, fps, video_output):
+
+    frames = iter(lista_array)
+
+    try:
+        first_frame = np.asarray(next(frames))
+    except StopIteration:
+        raise ValueError("La lista delle immagini è vuota!")
+
+    altezza, larghezza, _ = first_frame.shape
+
+    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    video_writer = cv2.VideoWriter(
+        video_output,
+        fourcc,
+        fps,
+        (larghezza, altezza)
+    )
+
+    if not video_writer.isOpened():
+        raise RuntimeError("Impossibile creare il file video.")
+
+    def write_frame(frame_rgb):
+
+        frame_rgb = np.asarray(frame_rgb)
+
+        if (frame_rgb.shape[1], frame_rgb.shape[0]) != (larghezza, altezza):
+            frame_rgb = cv2.resize(
+                frame_rgb,
+                (larghezza, altezza)
+            )
+
+        frame_bgr = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR)
+        video_writer.write(frame_bgr)
+
+    print(f"Sto generando il video ({video_output})...")
+
+    try:
+        write_frame(first_frame)
+
+        for frame_rgb in frames:
+            write_frame(frame_rgb)
+
+    finally:
+        video_writer.release()
+
+    print("Video completato e salvato con successo!")
+
+# def video_from_path(sampled_path, color):
+def video_from_path(
+    xmax,
+    sampled_path,
+    color,
+    dx=0.1,
+    fps=10,
+    video_output="walkers_video.mp4"
+):
+
+    sampled_path = np.asarray(sampled_path, dtype=np.float32)
+
+    # Check input dimensions
+    if sampled_path.ndim != 2:
+        raise ValueError("sampled_path must be a 2D array.")
+
+    nsteps, M = sampled_path.shape
+
+    if nsteps == 0 or M == 0:
+        raise ValueError("sampled_path cannot be empty.")
+
+    if np.isinf(sampled_path).any():
+        raise ValueError("The trajectories cannot contain infinite values.")
+
+    if xmax < 0 or dx <= 0 or fps <= 0:
+        raise ValueError("xmax, dx and fps must be valid.")
+
+    # Keep the horizontal axis fixed throughout the video.
+    # This prevents the plot from zooming as walkers move.
+    finite_positions = sampled_path[np.isfinite(sampled_path)]
+
+    if finite_positions.size > 0:
+        xmax_video = max(
+            xmax,
+            np.max(np.abs(finite_positions))
+        )
+    else:
+        xmax_video = xmax
+
+    # Generate one frame for each Monte Carlo step
+    frames = (
+        colormap_walkers_toVideo(
+            walker_trajectories=sampled_path,
+            mcstep=mcstep,
+            xmax=xmax_video,
+            nmcs=nsteps,
+            color=color,
+            dx=dx
+        )
+        for mcstep in range(nsteps)
+    )
+
+    # Assemble the frames into a video
+    crea_video_da_array_2(
+        lista_array=frames,
+        fps=fps,
+        video_output=video_output
+    )
+
+    return video_output
 
 # >> ANALYSIS
 
 
 @njit
-def calc_error_bar(data, n_seeds):
+def calc_error_bar(data):
     # Rimozione del transiente, non serve
     data = np.asarray(data, dtype=np.float64)
     n = len(data)
