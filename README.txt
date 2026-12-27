@@ -27,3 +27,5 @@ git commit -m "Add selected simulation scripts"
 git push -u origin main
 If history of /main and origin/main is not the same:
 git push --force-with-lease origin main
+git fetch origin
+git status -s
