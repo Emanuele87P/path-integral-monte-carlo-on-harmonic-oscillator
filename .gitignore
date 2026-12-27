@@ -5,3 +5,7 @@ __pycache__/
 *.csv
 venv/
 .venv/
+.conda/
+Trash/
+*.jpg
+*.mp4
