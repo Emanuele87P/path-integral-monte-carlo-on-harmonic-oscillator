@@ -36,3 +36,8 @@ cat ~/.ssh/id_ed25519.pub
 Copy string and past it on github. Then:
 git remote set-url origin git@github.com:Emanuele87P/path-integral-monte-carlo-on-harmonic-oscillator.git
 
+Check workflow:
+git fetch --all
+git log --all --graph --oneline --decorate
+git log --all --graph --decorate --pretty=format:"%h - %an (%ar): %s"
+git diff main origin/main
