@@ -96,7 +96,7 @@ def run_simulation(B, path, nmcs, mc_length, XMAX, calcola_eccitati):
 
     # OBSERVABLES
     energy_history = np.zeros(nmcs)
-    psi0=np.zeros(N_BINS)
+    rho0=np.zeros(N_BINS)
     mat=np.zeros((N_BINS,N_BINS))
     # matrici dei correlatori per il metodo GEVP.
     # accanto a psi0 e mat, così vengono accumulate durante gli stessi MCS.
@@ -113,7 +113,7 @@ def run_simulation(B, path, nmcs, mc_length, XMAX, calcola_eccitati):
             if abs(path[t])<XMAX:
                 a=int((path[t]+XMAX)/DX)
                 if 0<=a<N_BINS:
-                    psi0[a]+=1
+                    rho0[a]+=1
                     if calcola_eccitati and abs(path[(t+k)%M])<XMAX:
                         b=int((path[(t+k)%M]+XMAX)/DX)
                         if 0<=b<N_BINS:
@@ -127,12 +127,12 @@ def run_simulation(B, path, nmcs, mc_length, XMAX, calcola_eccitati):
                         C[i,j]+=g0[i]*g0[j]
                         C_k[i,j]+=g0[i]*g1[j]
 
-    norm_psi0 = np.sum(psi0)*DX
-    if norm_psi0 > 0:
-        psi0 = np.sqrt(psi0/norm_psi0)
+    # norm_psi0 = np.sum(psi0)*DX
+    # if norm_psi0 > 0:
+    #     psi0 = np.sqrt(psi0/norm_psi0)
     # per il numero di misure (nmcs*M), come nel secondo codice.
 
-    return energy_history, psi0, mat, path, C/(nmcs*M), C_k/(nmcs*M), acc_counter
+    return energy_history, rho0, mat, path, C/(nmcs*M), C_k/(nmcs*M), acc_counter
 
 @separa_stampa
 def analisi_stati_eccitati(E0, psi0, mat, C, C_k, centers, tau, tau_2, M, B):
@@ -289,7 +289,10 @@ def energy_vs_B(mc_length, nmcs, nmcs_eq, B_i, B_f, delta_B, n_seeds, calcola_ec
         for i in range(n_B):
             B_value = B_steps[i]
 
+            print("\n" + "+"*60)
             print(f"Simulation for seed {seed}: B={B_value}")
+            print("\n" + "+"*60)
+            
             # Starting equilibration phase
             for step in range(nmcs_eq):
                 metropolis_sweep(path, mc_length, B_value)
@@ -302,11 +305,7 @@ def energy_vs_B(mc_length, nmcs, nmcs_eq, B_i, B_f, delta_B, n_seeds, calcola_ec
             # Acceptance rate (diagnostic only)
             acceptance = acc_counter / (nmcs * M)
 
-            print(
-                f"-energy_vs_B, B={B_value:.4f}, "
-                f"E0={E0_vs_B_seed[j, i]:.6f}, "
-                f"acceptance={acceptance:.4f}"
-            )
+            print(f"B={B_value:.1f}, E0={E0_vs_B_seed[j, i]:.3f}, acceptance={acceptance:.3f}")
             # ATTENTION! acceptance rate depends not only on mc_length, but also on the inverse temperature
             # proposal step calibrated under one set of conditions for all temperatures
             # SUGGESTION! Calibrate mc_length separately for every B by using taratura() function.
@@ -330,8 +329,8 @@ def energy_vs_B(mc_length, nmcs, nmcs_eq, B_i, B_f, delta_B, n_seeds, calcola_ec
         titoloPrincipale="Ground-state energy vs Beta",
         titoloX="Beta",
         titoloY="Energy",
-        titoloLegenda="Virial energy estimator",
-        tioloLegenda2="Analytical",
+        titoloLegenda1="Virial energy estimator",
+        titoloLegenda2="Analytical",
         nome_output=f"E0vsB_M{M}_B{B_i}-{B_f}_dB{delta_B}_MCstep{nmcs_eq}-{nmcs}",
         erroriY1=error_E0_vs_B
     )
@@ -342,12 +341,6 @@ def energy_vs_B(mc_length, nmcs, nmcs_eq, B_i, B_f, delta_B, n_seeds, calcola_ec
 
 @separa_stampa
 def energy_vs_step(mc_length, nmcs, nmcs_eq, n_seeds, max_lag, calcola_eccitati):
-    # ! La funzione metropolis_step che esegue i flip casualmente, se il numero nmcs non è adeguato, porta al fatto che alcuni spin potrebbero non essere mai capovolti.
-
-    # Emanuele -> aggiungere errore per l'energia su più seed o sulla varianza dei monte carlo steps (confronto); errore su psi0 per il ground state; 
-    # posizione media al variare dei monte carlo steps, autocorrelazione e variare B
-    # Luca -> calcolo dell'errore per gli stati eccitati statistico o dovuto ad altri parametri
-    # Incognito -> problema traslazione
 
     # PARAMETERS
     tau=k*B/M
@@ -356,7 +349,7 @@ def energy_vs_step(mc_length, nmcs, nmcs_eq, n_seeds, max_lag, calcola_eccitati)
     # OBSERVABLES
     energy_hist = np.zeros(nmcs)
     energy_cols = []
-    psi0=np.zeros(N_BINS)
+    rho0=np.zeros(N_BINS)
     mat=np.zeros((N_BINS,N_BINS))
     C=np.zeros((d,d))
     C_k=np.zeros((d,d))
@@ -382,11 +375,14 @@ def energy_vs_step(mc_length, nmcs, nmcs_eq, n_seeds, max_lag, calcola_eccitati)
             for i in range(nmcs_eq):  
                 metropolis_sweep(path, mc_length, B)
 
-        # la simulazione di misura restituisce anche C_seed e C_k_seed in base a calcola_eccitati=True, così da poter fare la media sui seed.
-        energy_hist_seed, psi0_seed, mat_seed, _, C_seed, C_k_seed, _ = run_simulation(B,path,nmcs,mc_length,XMAX,calcola_eccitati)
+        # Check over average position
 
-        # energy_cols is a list of arrays, each column corresponds to a seed, mcs evolves along the rows (nmcs, n_seeds)
+        # la simulazione di misura restituisce anche C_seed e C_k_seed in base a calcola_eccitati=True, così da poter fare la media sui seed.
+        energy_hist_seed, rho0_seed, mat_seed, _, C_seed, C_k_seed, _ = run_simulation(B,path,nmcs,mc_length,XMAX,calcola_eccitati)
+
+        # energy_cols is a list of arrays, each row corresponds to a seed, mcs evolves along coloumns
         energy_cols.append(np.asarray(energy_hist_seed))
+        # each element of the list corresponds to one seed, while the entries inside each array correspond to successive MCS measurements
 
         rho_seed.append(mg.calc_autocorrelation(
                 E_history=energy_hist_seed,
@@ -394,25 +390,50 @@ def energy_vs_step(mc_length, nmcs, nmcs_eq, n_seeds, max_lag, calcola_eccitati)
             )
         )
 
-        psi0+=psi0_seed**2
+        rho0+=rho0_seed
         mat+=mat_seed
         # accumulo delle matrici GEVP sui diversi seed.
         C+=C_seed
         C_k+=C_k_seed
 
-    # Shape: (nmcs, n_seeds) -> rows = MCS, columns = seeds
-    energy_matrix = np.column_stack(energy_cols)#????
-    Eerrors_vs_mcs = np.array([mg.calc_error_bar(row) for row in energy_matrix])
-    energy_hist = energy_matrix.mean(axis=1)  # shape (nmcs,)
+    # Shape: (nmcs, n_seeds) -> (rows = MCS, columns = seeds), it has to be made as a matrix and trasposed 
+    energy_matrix = np.column_stack(energy_cols)
+    # Eerrors_vs_mcs = mg.calc_error_bar(energy_matrix, axis=1)
+    energy_hist = energy_matrix.mean(axis=1)  # shape (nmcs)
+    if n_seeds == 1:
+        series = energy_matrix[:, 0]
+        E_mean = np.mean(series)
 
-    #energy_hist=energy_hist/n_seeds
-    psi0=np.sqrt(psi0/n_seeds)
+        # naive error: treats all sweeps as independent
+        naive_err = np.std(series, ddof=1) / np.sqrt(len(series))
+        print(f"E0 = {E_mean:.6f} +/- {naive_err:.6f} (naive)")
 
+        # blocking error, for several numbers of blocks
+        for n_blocks in (10, 20, 50):
+            size = len(series) // n_blocks
+            blocks = series[:size*n_blocks].reshape(n_blocks, size).mean(axis=1)
+            block_err = np.std(blocks, ddof=1) / np.sqrt(n_blocks)
+            print(f"E0 = {E_mean:.6f} +/- {block_err:.6f} ({n_blocks} blocks of {size})")
+
+        # no spread across seeds at each step
+        Eerrors_vs_mcs = np.zeros(nmcs)
+    else:
+        Eerrors_vs_mcs = mg.calc_error_bar(energy_matrix, axis=1)
+
+        # error on E0: one independent average per seed
+        E_seeds = energy_matrix.mean(axis=0)     # shape (n_seeds,)
+        E_mean = np.mean(E_seeds)
+        E_err = np.std(E_seeds, ddof=1) / np.sqrt(n_seeds)
+        print(f"E0 = {E_mean:.6f} +/- {E_err:.6f} ({n_seeds} seeds)")
+
+    psi0 = np.sqrt(rho0/n_seeds)
+    # For the ground state of the harmonic oscillator the wavefunction is real and strictly positive everywhere.
     norm_psi0=np.sum(psi0**2)*DX
+    # Normalizing psi0 as a wavefunction, so that the integral of |psi0|^2 over x is 1.
     if norm_psi0 > 0:
         psi0=psi0/np.sqrt(norm_psi0)
     mat=mat/n_seeds
-    # NUOVA PARTE 9: media dei correlatori sul numero di seed.
+    # media dei correlatori sul numero di seed.
     C=C/n_seeds
     C_k=C_k/n_seeds
     rho=[sum(col)/n_seeds for col in zip(*rho_seed)]
@@ -437,6 +458,12 @@ def energy_vs_step(mc_length, nmcs, nmcs_eq, n_seeds, max_lag, calcola_eccitati)
 
     centers=-XMAX+DX*(np.arange(N_BINS)+0.5)
     psi0_analytical=np.pi**(-0.25)*np.exp(-centers**2/2)
+    x_analytical=np.mean(centers*psi0_analytical**2)*DX # integral mean value
+    P_mc = psi0**2
+    P_mc = P_mc / (np.sum(P_mc)*DX)
+    x_mean = np.sum(centers*P_mc)*DX
+    print(f"<x> (numerical): {x_mean:.6f}")
+    print(f"<x> (analytical): {x_analytical:.6f}")
     mg.plot2(
         datiX=centers,
         datiY1=psi0,
@@ -449,14 +476,6 @@ def energy_vs_step(mc_length, nmcs, nmcs_eq, n_seeds, max_lag, calcola_eccitati)
         nome_output=f"psi0_comparison__M{M}_B{B}"
     )
 
-    P_mc=psi0**2
-    dx=centers[1]-centers[0]
-    P_mc=P_mc/(np.sum(P_mc)*dx)
-    x_mean=np.sum(centers*P_mc)*dx
-    x2_mean=np.sum(centers**2*P_mc)*dx
-    print(f"Mean position: {x_mean:.6f}")
-    print(f"RMS position: {np.sqrt(x2_mean):.6f}")
-    print(f"Maximum asymmetry: {np.max(np.abs(P_mc-P_mc[::-1])):.6f}")
 
     if calcola_eccitati:
         analisi_stati_eccitati(E0,psi0,mat,C,C_k,centers,tau,tau_2,M,B)
@@ -466,7 +485,7 @@ def energy_vs_step(mc_length, nmcs, nmcs_eq, n_seeds, max_lag, calcola_eccitati)
     mg.plot1(
         datiX=lag,
         datiY=rho,
-        titoloPrincipale=f"Average energy autocorrelation on many runs",
+        titoloPrincipale=f"Average energy autocorrelation on {n_seeds} run(s)",
         titoloX="k",
         titoloY=r"$\rho(k)$",
         titoloLegenda="Average autocorrelation",
@@ -548,25 +567,25 @@ def main():
         n_lengths=100
     )
 
-    # path=energy_vs_step(
-    #     mc_length,
-    #     nmcs=10000,
-    #     nmcs_eq=200, # unbounded loop!
-    #     n_seeds=3,
-    #     max_lag=100,
-    #     calcola_eccitati=False
-    # )
-
-    energy_vs_B(
-        mc_length=mc_length,
-        nmcs=10000,
-        nmcs_eq=1000,
-        B_i=2.0,
-        B_f=12.0,
-        delta_B=0.1,
-        n_seeds=15,
+    path=energy_vs_step(
+        mc_length,
+        nmcs=100000,
+        nmcs_eq=2000, 
+        n_seeds=30,
+        max_lag=2000,
         calcola_eccitati=False
     )
+
+    # energy_vs_B(
+    #     mc_length=mc_length,
+    #     nmcs=200000,
+    #     nmcs_eq=10000,
+    #     B_i=2.0,
+    #     B_f=12.0,
+    #     delta_B=0.5,
+    #     n_seeds=30,
+    #     calcola_eccitati=False
+    # )
 
     # make_video(
     #     mc_length,

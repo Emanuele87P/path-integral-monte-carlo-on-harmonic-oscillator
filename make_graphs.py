@@ -1289,7 +1289,7 @@ def video_from_path(
 # >> ANALYSIS
 
 
-@njit
+#@njit
 def calc_error_bar(data, axis):
     data = np.asarray(data, dtype=np.float64)
     n = data.shape[axis]
@@ -1302,6 +1302,8 @@ def calc_error_bar(data, axis):
     # and basing on the axis parameter, it calculates the error bar along 
     # that axis (eg axis=0), returning an error vector of length n2. 
     # It should be called like calc_error_bar(data, axis=0)
+
+    # Numba supports np.std(), but its implementation does not support axis in this context
 
     return error
 
@@ -1368,7 +1370,7 @@ def calc_autocorrelation(E_history, max_lag):
 
     # Controlli
     if step_totali != max_lag + 1:
-        print(f"-calc_autocorrelation, attenzione step_totali={step_totali} != max_lag={max_lag+1}")
+        print(f"-calc_autocorrelation, attenzione step_totali={step_totali} != max_lag={max_lag+1} (max_lag + 1)")
     if step_totali < 2:
         raise ValueError("-calc_autocorrelation, servono almeno due valori di energia!")
     if np.var(E) == 0:
