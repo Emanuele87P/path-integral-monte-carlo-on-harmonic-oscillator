@@ -1290,19 +1290,19 @@ def video_from_path(
 
 
 @njit
-def calc_error_bar(data):
-    # Rimozione del transiente, non serve
+def calc_error_bar(data, axis):
     data = np.asarray(data, dtype=np.float64)
-    n = len(data)
-    # Check
-    #print(f"La lunghezza di qualsiasi cosa stia calcolando le error bar è: {n}")
-    #print(f"Valore per cui dividere la deviazione = {n} e {n_seeds}")
+    n = data.shape[axis]
     if n < 2:
         raise ValueError("Servono almeno due misurazioni!")
-    # Deviazione standard campionaria
-    sigma = np.std(data) * np.sqrt(n / (n - 1))
-    # Errore statistico sulla media
+    sigma = np.std(data, axis=axis, ddof=1)
     error = sigma / np.sqrt(n)
+
+    # This function takes an array of the type array.shape = (n1, n2) 
+    # and basing on the axis parameter, it calculates the error bar along 
+    # that axis (eg axis=0), returning an error vector of length n2. 
+    # It should be called like calc_error_bar(data, axis=0)
+
     return error
 
 #@timeit

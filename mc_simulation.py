@@ -18,8 +18,9 @@ d=6
 N_BINS=41
 DX=2*XMAX/N_BINS
 SEED=42
-np.random.seed(SEED)
 
+# All plot outputs are of the form: 
+# nome_output=f"E0vsB__M{M}_B{B_i}-{B_f}_dB{delta_B}_MCstep{nmcs_eq}-{nmcs}"
 
 # >> WRAPPERS
 
@@ -54,7 +55,6 @@ def basis(x,d,g):
     for i in range(1,d):
         g[i]=g[i-1]*x
 
-# path is an array with lenght M and represents the multi dimentional path at a certain step of the simulation, so this is the sum over M
 @njit
 def E_vir(path):
     s=0
@@ -65,17 +65,16 @@ def E_vir(path):
 @njit
 def metropolis_sweep(path, mc_length, B_value):
     a = 0
-    N = len(path)
-    eps = B_value/N
+    eps = B_value/M
 
-    for t in range(N):
+    for t in range(M):
         x_step = np.random.random()*mc_length*2-mc_length
 
         dS = (
-            -(path[(t+1)%N]-path[t])**2/(2*eps)
-            +(path[(t+1)%N]-x_step-path[t])**2/(2*eps)
-            -(path[t]-path[(t-1)%N])**2/(2*eps)
-            +(path[t]+x_step-path[(t-1)%N])**2/(2*eps)
+            -(path[(t+1)%M]-path[t])**2/(2*eps)
+            +(path[(t+1)%M]-x_step-path[t])**2/(2*eps)
+            -(path[t]-path[(t-1)%M])**2/(2*eps)
+            +(path[t]+x_step-path[(t-1)%M])**2/(2*eps)
             -eps*path[t]**2/2
             +eps*(path[t]+x_step)**2/2
         )
@@ -90,49 +89,34 @@ def metropolis_sweep(path, mc_length, B_value):
     return a
 
 @njit
-def random_path(x_max, M):
-    path=np.empty(M)
-    for t in range(M):
-        path[t]=np.random.random()*2*x_max-x_max
-    return path
-
-#@njit
-@separa_stampa
 def run_simulation(B, path, nmcs, mc_length, XMAX, calcola_eccitati):
 
     # PARAMETERS
-    M=len(path)
-    n_bin=N_BINS
-    dx=DX #2*XMAX/n_bin
     acc_counter=0
 
     # OBSERVABLES
     energy_history = np.zeros(nmcs)
-    psi0=np.zeros(n_bin)
-    mat=np.zeros((n_bin,n_bin))
-    # NUOVA PARTE 2: matrici dei correlatori per il metodo GEVP.
-    # POSIZIONE: accanto a psi0 e mat, così vengono accumulate durante gli stessi MCS.
+    psi0=np.zeros(N_BINS)
+    mat=np.zeros((N_BINS,N_BINS))
+    # matrici dei correlatori per il metodo GEVP.
+    # accanto a psi0 e mat, così vengono accumulate durante gli stessi MCS.
     C=np.zeros((d,d))
     C_k=np.zeros((d,d))
     g0=np.empty(d)
     g1=np.empty(d)
 
-    mc_step = 0
-    while mc_step < nmcs:
+    for mc_step in range(nmcs):
         a=metropolis_sweep(path,mc_length, B)
         acc_counter+=a
-        mc_step+=1
-        if mc_step == 1 or mc_step % max(1, nmcs // 10) == 0:
-            print(f"mc_step={mc_step}")
         energy_history[mc_step - 1] = E_vir(path)
         for t in range(M):
             if abs(path[t])<XMAX:
-                a=int((path[t]+XMAX)/dx)
-                if 0<=a<n_bin:
+                a=int((path[t]+XMAX)/DX)
+                if 0<=a<N_BINS:
                     psi0[a]+=1
                     if calcola_eccitati and abs(path[(t+k)%M])<XMAX:
-                        b=int((path[(t+k)%M]+XMAX)/dx)
-                        if 0<=b<n_bin:
+                        b=int((path[(t+k)%M]+XMAX)/DX)
+                        if 0<=b<N_BINS:
                             mat[a,b]+=1
             # C misura <x(t)^i x(t)^j>; C_k misura <x(t)^i x(t+k2)^j>.
             if calcola_eccitati:
@@ -143,12 +127,11 @@ def run_simulation(B, path, nmcs, mc_length, XMAX, calcola_eccitati):
                         C[i,j]+=g0[i]*g0[j]
                         C_k[i,j]+=g0[i]*g1[j]
 
-    norm_psi0 = np.sum(psi0)*dx
+    norm_psi0 = np.sum(psi0)*DX
     if norm_psi0 > 0:
         psi0 = np.sqrt(psi0/norm_psi0)
-
-    print(f"ciclo completato: last mc_step {mc_step} == nmcs {nmcs}")
     # per il numero di misure (nmcs*M), come nel secondo codice.
+
     return energy_history, psi0, mat, path, C/(nmcs*M), C_k/(nmcs*M), acc_counter
 
 @separa_stampa
@@ -271,30 +254,24 @@ def taratura(path, nmcs, nmcs_eq, n_lengths):
             ideal_mc_length=x[i]-diff[i]*(x[i+1]-x[i])/(diff[i+1]-diff[i])
     else:
         ideal_mc_length=np.nan
-        print("Il target di accettanza 0.50 non è stato attraversato nell'intervallo campionato.")
-    
+        print("Il target di accettanza 0.50 non è stato attraversato nell'intervallo campionato.") 
     print(f"Ideal MC length is {ideal_mc_length}")
+
+    # OBS. A function decorated with @njit must itself contain only operations and function calls supported by Numba
+    # and cannot include print statements. also cannot include calls to functions that are not supported by Numba, 
+    # such as mg.plot2.
+
     return ideal_mc_length
 
-@njit
-def set_numba_seed(seed):
-    np.random.seed(seed)
-
-
 @separa_stampa
-def energy_vs_B(mc_length, nmcs, nmcs_eq, B_i, B_f, delta_B, n_seeds):
+def energy_vs_B(mc_length, nmcs, nmcs_eq, B_i, B_f, delta_B, n_seeds, calcola_eccitati):
 
     # PARAMETERS
-    vs = "B"
     n_intervals = (B_f - B_i) / delta_B
-    if not np.isclose(n_intervals, round(n_intervals)):
-        raise ValueError(
-            "(B_f-B_i)/delta_B deve essere un numero intero."
-        )
-
-    n_B = int(round(n_intervals)) + 1
+    # Round to the nearest integer and add 1 to include both endpoints         
+    n_B = int(round(n_intervals)) + 1 
     B_steps = B_i + delta_B * np.arange(n_B)
-    B_steps[-1] = B_f
+    B_steps[-1] = B_f # Forced to ensure the last value is exactly B_f
 
     # OBSERVABLES
     # Rows: different seeds
@@ -305,57 +282,21 @@ def energy_vs_B(mc_length, nmcs, nmcs_eq, B_i, B_f, delta_B, n_seeds):
     for j in range(n_seeds):
         seed = SEED + j
 
-        # Initialize random generators
-        np.random.seed(int(seed))
-        set_numba_seed(int(seed))
-        #????
-
-        print("\n" + "+"*60)
-        print(f"-energy_vs_B, seed utilizzato: {seed}")
-        print("\n" + "+"*60)
-
         # Initialize path
-        path = random_path(XMAX, M)
-        #????
+        path = random_path(XMAX, M, seed)
+
         # Scan over B
         for i in range(n_B):
-
             B_value = B_steps[i]
 
-            print(
-                f"-energy_vs_B, avvio simulazione: "
-                f"M={M}, B={B_value}"
-            )
-
-            # ------------------------------------------
-            # EQUILIBRATION
-            # ------------------------------------------
-
+            print(f"Simulation for seed {seed}: B={B_value}")
+            # Starting equilibration phase
             for step in range(nmcs_eq):
                 metropolis_sweep(path, mc_length, B_value)
+            # Calling main simulation function to receive energy history and other observables
+            energy_hist, psi0, mat, path, C, C_k, acc_counter = run_simulation(B_value, path, nmcs, mc_length, XMAX, calcola_eccitati)
 
-            # ------------------------------------------
-            # MEASUREMENTS
-            # ------------------------------------------
-
-            (
-                energy_hist,
-                psi0,
-                mat,
-                path,
-                C,
-                C_k,
-                acc_counter
-            ) = run_simulation(
-                B_value,
-                path,
-                nmcs,
-                mc_length,
-                XMAX,
-                calcola_eccitati=False
-            )
-
-            # Average energy for this seed and this B
+            # Average energy for this seed and this B over monte carlo steps
             E0_vs_B_seed[j, i] = np.mean(energy_hist)
 
             # Acceptance rate (diagnostic only)
@@ -366,63 +307,41 @@ def energy_vs_B(mc_length, nmcs, nmcs_eq, B_i, B_f, delta_B, n_seeds):
                 f"E0={E0_vs_B_seed[j, i]:.6f}, "
                 f"acceptance={acceptance:.4f}"
             )
+            # ATTENTION! acceptance rate depends not only on mc_length, but also on the inverse temperature
+            # proposal step calibrated under one set of conditions for all temperatures
+            # SUGGESTION! Calibrate mc_length separately for every B by using taratura() function.
 
-    # --------------------------------------------------
     # AVERAGES OVER SEEDS
-    # --------------------------------------------------
-
     E0_vs_B_avg = np.mean(E0_vs_B_seed, axis=0)
+    # axis=0 samples a matrix along rows fixed column value
 
-    # Standard error of the mean across independent seeds
-    error_E0_vs_B = (
-        np.std(E0_vs_B_seed, axis=0, ddof=1)
-        / np.sqrt(n_seeds)
-    )
+    # Standard error of the mean across independent seeds with calc_error_bar(data, axis=0)
+    error_E0_vs_B = mg.calc_error_bar(E0_vs_B_seed, axis=0)
 
-    # --------------------------------------------------
-    # PRINT RESULTS
-    # --------------------------------------------------
-
-    print("\nEnergy results:")
-
-    for i in range(n_B):
-        print(
-            f"B={B_steps[i]:.4f} | "
-            f"E0={E0_vs_B_avg[i]:.6f} "
-            f"+/- {error_E0_vs_B[i]:.6f}"
-        )
-
-    # --------------------------------------------------
     # PLOT
-    # --------------------------------------------------
+    E0_analytical=0.5 / np.tanh(B_steps / 2)
+    # B_steps is a numpy array, E0_analytical is a numpy array of the same shape as B_steps
+    # numpy doesn't provide a coth function.
 
-    mg.plot1error(
+    mg.plot2error(
         datiX=B_steps,
-        datiY=E0_vs_B_avg,
-        titoloPrincipale="Ground-state energy vs B",
-        titoloX="B",
+        datiY1=E0_vs_B_avg,
+        datiY2=E0_analytical,
+        titoloPrincipale="Ground-state energy vs Beta",
+        titoloX="Beta",
         titoloY="Energy",
         titoloLegenda="Virial energy estimator",
-        nome_output=(
-            f"E0vsB__M{M}_B{B_i}-{B_f}_"
-            f"dB{delta_B}_step{nmcs_eq}-{nmcs}"
-        ),
+        tioloLegenda2="Analytical",
+        nome_output=f"E0vsB_M{M}_B{B_i}-{B_f}_dB{delta_B}_MCstep{nmcs_eq}-{nmcs}",
         erroriY1=error_E0_vs_B
     )
 
-    # --------------------------------------------------
-    # RETURN
-    # --------------------------------------------------
-
-    return (
-        B_steps,
-        E0_vs_B_avg,
-        error_E0_vs_B,
-        E0_vs_B_seed
-    )
+    # OBS. A function decorated with @njit must itself contain only operations and function calls supported by Numba
+    # and cannot include print statements. also cannot include calls to functions that are not supported by Numba, 
+    # such as mg.plot2.
 
 @separa_stampa
-def energy_vs_step(mc_length, nmcs, nmcs_eq, n_seeds, max_lag):
+def energy_vs_step(mc_length, nmcs, nmcs_eq, n_seeds, max_lag, calcola_eccitati):
     # ! La funzione metropolis_step che esegue i flip casualmente, se il numero nmcs non è adeguato, porta al fatto che alcuni spin potrebbero non essere mai capovolti.
 
     # Emanuele -> aggiungere errore per l'energia su più seed o sulla varianza dei monte carlo steps (confronto); errore su psi0 per il ground state; 
@@ -450,13 +369,12 @@ def energy_vs_step(mc_length, nmcs, nmcs_eq, n_seeds, max_lag):
     # Faccio la media dell'energia e della magnetizzazione su più seed
     for j in range(n_seeds): # range(n) arriva a n-1
         seed=SEED+j
-        np.random.seed(seed)
 
         print("\n" + "+"*60)
         print(f"seed utilizzato: {seed}")
         print("\n" + "+"*60)
 
-        path = random_path(XMAX, M)
+        path = random_path(XMAX, M, seed)
 
         if nmcs_eq != 0:
             # durante l'equilibrazione i correlatori vengono calcolati ma ignorati.
@@ -465,7 +383,7 @@ def energy_vs_step(mc_length, nmcs, nmcs_eq, n_seeds, max_lag):
                 metropolis_sweep(path, mc_length, B)
 
         # la simulazione di misura restituisce anche C_seed e C_k_seed in base a calcola_eccitati=True, così da poter fare la media sui seed.
-        energy_hist_seed, psi0_seed, mat_seed, _, C_seed, C_k_seed, _ = run_simulation(B,path,nmcs,mc_length,XMAX,calcola_eccitati=False)
+        energy_hist_seed, psi0_seed, mat_seed, _, C_seed, C_k_seed, _ = run_simulation(B,path,nmcs,mc_length,XMAX,calcola_eccitati)
 
         # energy_cols is a list of arrays, each column corresponds to a seed, mcs evolves along the rows (nmcs, n_seeds)
         energy_cols.append(np.asarray(energy_hist_seed))
@@ -505,7 +423,7 @@ def energy_vs_step(mc_length, nmcs, nmcs_eq, n_seeds, max_lag):
     print(f"Energia di ground state (stima viriale): E0 = {E0:.6f}")
 
     mc_steps = np.arange(nmcs)
-    #plot1error(datiX, datiY, titoloPrincipale, titoloX, titoloY, titoloLegenda, nome_output, erroriY1):
+    #plot1error(datiX, datiY, titoloPrincipale, titoloX, titoloY, titoloLegenda, nome_output, erroriY1)
     mg.plot1error(
         datiX=mc_steps,
         datiY=energy_hist,
@@ -540,8 +458,8 @@ def energy_vs_step(mc_length, nmcs, nmcs_eq, n_seeds, max_lag):
     print(f"RMS position: {np.sqrt(x2_mean):.6f}")
     print(f"Maximum asymmetry: {np.max(np.abs(P_mc-P_mc[::-1])):.6f}")
 
-    # NUOVA PARTE 10 e 11: analisi degli stati eccitati separata dalla simulazione.
-    #analisi_stati_eccitati(E0,psi0,mat,C,C_k,centers,tau,tau_2,M,B)
+    if calcola_eccitati:
+        analisi_stati_eccitati(E0,psi0,mat,C,C_k,centers,tau,tau_2,M,B)
 
     lag = np.arange(len(rho))
     print(f"la funzione di correlazione ha lunghezza {len(rho)}")
@@ -555,8 +473,12 @@ def energy_vs_step(mc_length, nmcs, nmcs_eq, n_seeds, max_lag):
         nome_output=f"try_Eautocorr__M{M}_B{B}_{nmcs_eq}"
     )
 
+    # OBS. A function decorated with @njit must itself contain only operations and function calls supported by Numba
+    # and cannot include print statements. also cannot include calls to functions that are not supported by Numba, 
+    # such as mg.plot2.
+    
 def make_video(mc_length, n_walkers_sampled, nmcs, nmcs_eq, color):
-    path = random_path(XMAX, M)
+    path = random_path(XMAX, M, SEED)
     fps = 8
     target_frames = 200 
     
@@ -588,11 +510,36 @@ def make_video(mc_length, n_walkers_sampled, nmcs, nmcs_eq, color):
         dx=DX,
         fps=10,
         video_output="walkers_video.mp4"
-    )
+    ) 
+
+@njit
+def random_path(x_max, M, seed):
+    np.random.seed(seed)
+
+    path=np.empty(M)
+    for t in range(M):
+        path[t]=np.random.random()*2*x_max-x_max
+    return path
+
+    # ATTENTION: Pre compiled functions in numba do not share same random state with numpy. 
+    # Changing the Python NumPy seed does not change the Numba random sequence, and vice versa, 
+    # as they act as different random numbers generators. 
+    # For this code, random numbers are only used in numba functions, 
+    # so we set the seed only in random_path function, 
+    # which is called before any other numba function that uses random numbers.
+    # In case we would use a method like: 
+    # @njit
+    # def set_numba_seed(seed):
+    #     np.random.seed(seed)
+    # And calling both:
+    # np.random.seed(SEED)
+    # set_numba_seed(SEED)
+
+    # path is an array with lenght M and represents the multi dimentional path at a certain step of the simulation, so this is the sum over M
 
 
 def main():
-    path = random_path(XMAX, M)
+    path = random_path(XMAX, M, SEED)
 
     mc_length=taratura(
         path,
@@ -601,35 +548,24 @@ def main():
         n_lengths=100
     )
 
-    path=energy_vs_step(
-        mc_length,
-        nmcs=10000,
-        nmcs_eq=200, # unbounded loop!
-        n_seeds=3,
-        max_lag=100
-    )
+    # path=energy_vs_step(
+    #     mc_length,
+    #     nmcs=10000,
+    #     nmcs_eq=200, # unbounded loop!
+    #     n_seeds=3,
+    #     max_lag=100,
+    #     calcola_eccitati=False
+    # )
 
-    B_steps, E0_avg, E0_error, E0_seed = energy_vs_B(
+    energy_vs_B(
         mc_length=mc_length,
         nmcs=10000,
-        nmcs_eq=500,
+        nmcs_eq=1000,
         B_i=2.0,
         B_f=12.0,
-        delta_B=1.0,
-        n_seeds=5
-    )
-
-    #????
-
-    mg.plot1error(
-        datiX=B_steps,
-        datiY=E0_avg,
-        titoloPrincipale="Ground-state energy vs B",
-        titoloX="B",
-        titoloY="Energy",
-        titoloLegenda="Monte Carlo energy",
-        nome_output=f"E0vsB_M{M}_nmcs10000",
-        erroriY1=E0_error
+        delta_B=0.1,
+        n_seeds=15,
+        calcola_eccitati=False
     )
 
     # make_video(
@@ -640,20 +576,6 @@ def main():
     #     color="viridis"    
     # )
 
-    # energy_mag_vs_T(
-    #     L=30,
-    #     J=1.0,
-    #     nmcs=1000,
-    #     T_i = 1, #1.0
-    #     T_f = 4, #4.0
-    #     delta_T = 0.05,
-    #     nmcs_eq = 200,
-    #     video=False,
-    #     viridis=False,
-    #     ordered=False,
-    #     obc=False,
-    #     n_seeds=30
-    # )
 
 if __name__ == "__main__":
     main()
