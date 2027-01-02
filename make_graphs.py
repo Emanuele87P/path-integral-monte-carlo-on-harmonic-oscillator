@@ -586,7 +586,7 @@ def plot_autocorrelations(M_values, rho_M, tau_M, titoloPrincipale, nome_output)
     ax.set_xscale('log')
     _salva_pannelli(fig, None, nome_output)
 
-def plot_results(centers, eigval, corrected, errors, eigfunc, xx, psi_ex, titoloPrincipale, nome_output):
+def plot_results(centers, eigval, errors, eigfunc, xx, psi_ex, titoloPrincipale, nome_output):
     # Funzioni d'onda n=0,...,6 e, nell'ultimo pannello, lo spettro delle energie
     _font_pannelli()
     fig, axes = plt.subplots(4, 2, figsize=(12, 12), dpi=300)
@@ -598,13 +598,11 @@ def plot_results(centers, eigval, corrected, errors, eigfunc, xx, psi_ex, titolo
             axes[n].axis('off')
 
     # SPETTRO
-    # Le due stime sono leggermente spostate in orizzontale per distinguere le barre di errore
     n = np.arange(len(eigval))
     ax = axes[7]
     ax.hlines(n+0.5, n-0.35, n+0.35, color='k', linewidth=0.8, label='Exact')
-    ax.errorbar(n-0.07, eigval, yerr=errors, color="#B22222", fmt='o', markersize=3, elinewidth=0.8, capsize=2, label='Original')
-    ax.errorbar(n+0.07, corrected, yerr=errors, color="#00416D", fmt='s', markersize=3, elinewidth=0.8, capsize=2, label='Bias-corrected')
-    _stile_pannello(ax, 'Energy spectrum', r'$n$', r'$E_n$', np.concatenate([n+0.5, eigval+errors, corrected+errors]), legenda=None)
+    ax.errorbar(n, eigval, yerr=errors, color="#B22222", fmt='o', markersize=3, elinewidth=0.8, capsize=2, label='Monte Carlo')
+    _stile_pannello(ax, 'Energy spectrum', r'$n$', r'$E_n$', np.concatenate([n+0.5, eigval+errors]), legenda=None)
     ax.legend(frameon=False, fontsize=9, loc='upper left')
     ax.set_xticks(n)
     _salva_pannelli(fig, titoloPrincipale, nome_output)
