@@ -678,17 +678,15 @@ def plot_excited_states(j, M_values, B_value, energies, corrected, errors, funct
 
 # Extrapolation of the excited energies to eps=0
 @separa_stampa
-def continuum_extrapolation(M_values, B_value, energies, corrected, errors, info):
+def continuum_extrapolation(M_values, B_value, energies, errors, info):
     eps2=(B_value/np.asarray(M_values))**2
     for m in range(2):
-        # the original and the bias-corrected energies are fitted separately
         fit,fit_err,slope=fit_energies(eps2,energies[:,m],errors[:,m])
-        fit_jk,fit_err_jk,slope_jk=fit_energies(eps2,corrected[:,m],errors[:,m])
         print(METHODS[m])
-        print(' n    Exact        Original ± error       Bias-corrected ± error')
+        print(' n    Exact        Fit ± error')
         for n in range(1,len(fit)):
-            print(f'{n:2d}    {n+0.5:.1f}       {fit[n]:.5f} ± {fit_err[n]:.5f}       {fit_jk[n]:.5f} ± {fit_err_jk[n]:.5f}')
-        mg.plot_continuum(eps2,energies[:,m],corrected[:,m],errors[:,m],fit,fit_err,slope,fit_jk,fit_err_jk,slope_jk,
+            print(f'{n:2d}    {n+0.5:.1f}       {fit[n]:.5f} ± {fit_err[n]:.5f}')
+        mg.plot_continuum(eps2,energies[:,m],errors[:,m],fit,fit_err,slope,
             titoloPrincipale=f'{METHODS[m]} — continuum extrapolation ({info})',
             nome_output=f"{PLOTS}/continuum_{METHODS[m]}__B{B_value:g}")
 
@@ -800,7 +798,7 @@ def main():
     info=f"{MODE}, {NBLOCKS} blocks, nmcs={NMCS_TOT}"
     energies,corrected,errors,functions=excited_states(M_VALUES,mc_lengths,B,NMCS_TOT,NMCS_EQ,NBLOCKS,MODE)
     plot_excited_states(-1,M_VALUES,B,energies,corrected,errors,functions,info)
-    continuum_extrapolation(M_VALUES,B,energies,corrected,errors,info)
+    continuum_extrapolation(M_VALUES,B,energies,errors,info)
 
     # 7) Video of the path
     # video=make_video(

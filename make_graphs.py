@@ -624,34 +624,27 @@ def plot_levels(centers, eigval, eigfunc, xx, psi_ex, titoloPrincipale, nome_out
         ax.axis('off')
     _salva_pannelli(fig, titoloPrincipale, nome_output)
 
-def plot_continuum(eps2, energies, corrected, errors, fit, fit_err, slope, fit_jk, fit_err_jk, slope_jk, titoloPrincipale, nome_output):
-    # Un pannello per ogni livello eccitato: E_n in funzione di eps^2, con i fit lineari e le intercette in eps=0
+def plot_continuum(eps2, energies, errors, fit, fit_err, slope, titoloPrincipale, nome_output):
+    # Un pannello per ogni livello eccitato: E_n in funzione di eps^2, con il fit lineare e l'intercetta in eps=0
     _font_pannelli()
     fig, axes = plt.subplots(3, 2, figsize=(11, 10), dpi=300)
     axes = axes.ravel()
     n_max = energies.shape[1] - 1
-    serie = [
-        # energie, intercetta, errore, pendenza, colore, simbolo, dimensione, legenda
-        (energies, fit, fit_err, slope, "#B22222", 'o', 7, 'Original'),
-        (corrected, fit_jk, fit_err_jk, slope_jk, "#00416D", 's', 4, 'Bias-corrected')
-    ]
     for n in range(1, n_max+1):
         ax = axes[n-1]
-        err = errors[:, n]
+        y, err = energies[:, n], errors[:, n]
         ax.axhline(n+0.5, color='k', linestyle=':', linewidth=1, label='Exact')
         all_y = [n+0.5]
-        for E, E0, E0_err, a, colore, simbolo, size, nome in serie:
-            y = E[:, n]
-            valid = np.isfinite(y) & np.isfinite(err) & (err > 0)
-            # i simboli vuoti sono le energie simulate, quelli pieni in eps^2=0 sono le intercette
-            ax.errorbar(eps2[valid], y[valid], yerr=err[valid], color=colore, alpha=0.8, fmt=simbolo, markerfacecolor='none',
-                        markersize=size, elinewidth=0.8, capsize=2, label=nome)
-            all_y += [*(y[valid]-err[valid]), *(y[valid]+err[valid])]
-            if np.isfinite(E0[n]):
-                xf = np.array([0, eps2[valid].max()])
-                ax.plot(xf, E0[n]+a[n]*xf, color=colore, alpha=0.8, linewidth=0.8)
-                ax.errorbar(0, E0[n], yerr=E0_err[n], color=colore, alpha=0.8, fmt=simbolo, markersize=4, elinewidth=0.8, capsize=2)
-                all_y += [E0[n]-E0_err[n], E0[n]+E0_err[n]]
+        valid = np.isfinite(y) & np.isfinite(err) & (err > 0)
+        # i simboli vuoti sono le energie simulate, quello pieno in eps^2=0 è l'intercetta
+        ax.errorbar(eps2[valid], y[valid], yerr=err[valid], color="#B22222", alpha=0.8, fmt='o', markerfacecolor='none',
+                    markersize=7, elinewidth=0.8, capsize=2, label='Monte Carlo')
+        all_y += [*(y[valid]-err[valid]), *(y[valid]+err[valid])]
+        if np.isfinite(fit[n]):
+            xf = np.array([0, eps2[valid].max()])
+            ax.plot(xf, fit[n]+slope[n]*xf, color="#B22222", alpha=0.8, linewidth=0.8)
+            ax.errorbar(0, fit[n], yerr=fit_err[n], color="#B22222", alpha=0.8, fmt='o', markersize=4, elinewidth=0.8, capsize=2)
+            all_y += [fit[n]-fit_err[n], fit[n]+fit_err[n]]
         _stile_pannello(ax, fr'$n={n}$', r'$\epsilon^2$', fr'$E_{n}$', np.array(all_y), legenda=None)
         if n == 1:
             # in basso a sinistra non ci sono dati, perché le energie decrescono con eps^2
