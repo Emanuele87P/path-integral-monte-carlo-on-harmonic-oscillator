@@ -501,6 +501,158 @@ def plot2error(datiX, datiY1, datiY2,
 
     plt.close(fig)
 
+# >> PANNELLI
+# Figure con più grafici nello stesso foglio, nello stile di plot1 e plot2:
+# font Times, rosso (#B22222) per i dati Monte Carlo, blu (#00416D) per la seconda serie, tick interni, legenda senza bordo.
+
+def _stile_pannello(ax, titolo, titoloX, titoloY, all_y, spazio=0.35, legenda=(0.98, 0.88)):
+    # Applica a un singolo pannello lo stile di plot1. Le dimensioni dei testi sono ridotte perché il pannello è più piccolo.
+    # spazio: frazione di spazio bianco in alto per titolo e legenda
+    # legenda: posizione dell'angolo in alto a destra della legenda, None per non disegnarla
+
+    # TITOLI
+    ax.set_xlabel(titoloX, fontsize=13, labelpad=4)
+    ax.set_ylabel(titoloY, fontsize=13, labelpad=4)
+    ax.text(0.5, 0.95, titolo,
+            transform=ax.transAxes, fontsize=12,
+            verticalalignment='top', horizontalalignment='center')
+
+    # LIMITI DINAMICI
+    # I livelli non estratti sono NaN e vengono ignorati
+    ymin, ymax = np.nanmin(all_y), np.nanmax(all_y)
+    yrange = ymax - ymin
+    if yrange == 0:
+        yrange = max(abs(ymin), 1.0)
+    ax.set_ylim(ymin - 0.05 * yrange, ymax + spazio * yrange)
+
+    # LEGENDA
+    if legenda is not None:
+        ax.legend(frameon=False, fontsize=9, loc='upper right', bbox_to_anchor=legenda)
+
+    # TICK
+    ax.xaxis.set_major_locator(ticker.MaxNLocator(nbins=7))
+    ax.yaxis.set_major_locator(ticker.MaxNLocator(nbins=5))
+    ax.tick_params(axis='both', which='major', labelsize=10, direction='in', top=False, right=False)
+
+def _font_pannelli():
+    plt.rcParams['font.family'] = 'serif'
+    plt.rcParams['font.serif'] = ['Times New Roman', 'DejaVu Serif']
+    plt.rcParams['mathtext.fontset'] = 'stix'
+
+def _salva_pannelli(fig, titoloPrincipale, nome_output):
+    # Titolo generale, font dei tick e salvataggio, in comune a tutte le figure a pannelli
+    if titoloPrincipale is not None:
+        fig.suptitle(titoloPrincipale, fontsize=14)
+    plt.tight_layout()
+    fig.canvas.draw()
+    for ax in fig.axes:
+        for label in ax.get_xticklabels() + ax.get_yticklabels():
+            label.set_fontfamily('serif')
+            label.set_fontname('STIXGeneral')
+    plt.savefig(f'{nome_output}.jpg', format='jpeg', dpi=300)
+    plt.close(fig)
+
+def _pannello_livello(ax, centers, psi_n, E_n, xx, psi_ex, n):
+    # Una funzione d'onda confrontata con quella esatta. Se il livello non è stato estratto (NaN) resta solo la curva esatta.
+    all_y = psi_ex
+    if np.isfinite(E_n):
+        ax.plot(centers, psi_n, 'o-', color="#B22222", alpha=0.8, linewidth=0.8, markersize=2, label=fr'Monte Carlo, $E={E_n:.4f}$')
+        all_y = np.concatenate([psi_n, psi_ex])
+    ax.plot(xx, psi_ex, color="#00416D", alpha=0.8, linewidth=0.8, label='Exact')
+    _stile_pannello(ax, fr'$n={n}$', r'$x$', fr'$\psi_{{{n}}}(x)$', all_y, spazio=0.55, legenda=(1.0, 1.0))
+
+def plot_equilibration(M_values, E_eq, titoloPrincipale, nome_output):
+    # Un pannello per ogni M: energia viriale di un cammino di prova, sweep per sweep
+    _font_pannelli()
+    fig, axes = plt.subplots(len(M_values), 1, figsize=(10, 8), dpi=300, sharex=True, squeeze=False)
+    for ax, M, E in zip(axes[:, 0], M_values, E_eq):
+        ax.plot(np.arange(1, len(E)+1), E, color="#B22222", alpha=0.8, linewidth=0.5)
+        ax.axhline(0.5, color="#00416D", linestyle='--', linewidth=1)
+        _stile_pannello(ax, fr'$M={M}$', '', 'energy', E, legenda=None)
+    axes[-1, 0].set_xlabel('Equilibration sweep', fontsize=13)
+    _salva_pannelli(fig, titoloPrincipale, nome_output)
+
+def plot_autocorrelations(M_values, rho_M, tau_M, titoloPrincipale, nome_output):
+    # Autocorrelazione per tutti i valori di M nella stessa figura.
+    # Ogni curva si ferma a 6 tempi di decadimento: oltre c'è solo rumore. L'asse dei lag è logaritmico, quindi parte da k=1.
+    _font_pannelli()
+    fig, ax = plt.subplots(figsize=(7, 5), dpi=300)
+    colori = plt.get_cmap('viridis')(np.linspace(0, 0.9, len(M_values)))
+    for M, rho, tau, colore in zip(M_values, rho_M, tau_M, colori):
+        lag = np.arange(1, min(len(rho), int(6*tau)+2))
+        ax.plot(lag, rho[lag], color=colore, linewidth=1, label=fr'$M={M}$, $\tau_{{int}}={tau:.0f}$')
+    ax.axhline(0, color='k', linewidth=0.5)
+    _stile_pannello(ax, titoloPrincipale, 'k (sweeps)', r'$\rho(k)$', np.array([0, 1]), legenda=(1.0, 0.9))
+    ax.set_xscale('log')
+    _salva_pannelli(fig, None, nome_output)
+
+def plot_results(centers, eigval, corrected, errors, eigfunc, xx, psi_ex, titoloPrincipale, nome_output):
+    # Funzioni d'onda n=0,...,6 e, nell'ultimo pannello, lo spettro delle energie
+    _font_pannelli()
+    fig, axes = plt.subplots(4, 2, figsize=(12, 12), dpi=300)
+    axes = axes.ravel()
+    for n in range(7):
+        if n < len(eigval):
+            _pannello_livello(axes[n], centers, eigfunc[:, n], eigval[n], xx, psi_ex[n], n)
+        else:
+            axes[n].axis('off')
+
+    # SPETTRO
+    # Le due stime sono leggermente spostate in orizzontale per distinguere le barre di errore
+    n = np.arange(len(eigval))
+    ax = axes[7]
+    ax.hlines(n+0.5, n-0.35, n+0.35, color='k', linewidth=0.8, label='Exact')
+    ax.errorbar(n-0.07, eigval, yerr=errors, color="#B22222", fmt='o', markersize=3, elinewidth=0.8, capsize=2, label='Original')
+    ax.errorbar(n+0.07, corrected, yerr=errors, color="#00416D", fmt='s', markersize=3, elinewidth=0.8, capsize=2, label='Bias-corrected')
+    _stile_pannello(ax, 'Energy spectrum', r'$n$', r'$E_n$', np.concatenate([n+0.5, eigval+errors, corrected+errors]), legenda=None)
+    ax.legend(frameon=False, fontsize=9, loc='upper left')
+    ax.set_xticks(n)
+    _salva_pannelli(fig, titoloPrincipale, nome_output)
+
+def plot_levels(centers, eigval, eigfunc, xx, psi_ex, titoloPrincipale, nome_output, levels=None):
+    # Solo funzioni d'onda. Con levels=None si disegnano tutte nel foglio 4x2, altrimenti solo i livelli scelti, affiancati.
+    _font_pannelli()
+    if levels is None:
+        levels = range(len(eigval))
+        fig, axes = plt.subplots(4, 2, figsize=(12, 12), dpi=300)
+    else:
+        fig, axes = plt.subplots(1, len(levels), figsize=(5*len(levels), 4), dpi=300, squeeze=False)
+    axes = axes.ravel()
+    for ax, n in zip(axes, levels):
+        _pannello_livello(ax, centers, eigfunc[:, n], eigval[n], xx, psi_ex[n], n)
+    for ax in axes[len(levels):]:
+        ax.axis('off')
+    _salva_pannelli(fig, titoloPrincipale, nome_output)
+
+def plot_continuum(eps2, energies, errors, fit, fit_err, slope, titoloPrincipale, nome_output):
+    # Un pannello per ogni livello eccitato: E_n in funzione di eps^2, con il fit lineare e l'intercetta in eps=0
+    _font_pannelli()
+    fig, axes = plt.subplots(3, 2, figsize=(11, 10), dpi=300)
+    axes = axes.ravel()
+    n_max = energies.shape[1] - 1
+    for n in range(1, n_max+1):
+        ax = axes[n-1]
+        y, err = energies[:, n], errors[:, n]
+        ax.axhline(n+0.5, color='k', linestyle=':', linewidth=1, label='Exact')
+        all_y = [n+0.5]
+        valid = np.isfinite(y) & np.isfinite(err) & (err > 0)
+        # i simboli vuoti sono le energie simulate, quello pieno in eps^2=0 è l'intercetta
+        ax.errorbar(eps2[valid], y[valid], yerr=err[valid], color="#B22222", alpha=0.8, fmt='o', markerfacecolor='none',
+                    markersize=7, elinewidth=0.8, capsize=2, label='Monte Carlo')
+        all_y += [*(y[valid]-err[valid]), *(y[valid]+err[valid])]
+        if np.isfinite(fit[n]):
+            xf = np.array([0, eps2[valid].max()])
+            ax.plot(xf, fit[n]+slope[n]*xf, color="#B22222", alpha=0.8, linewidth=0.8)
+            ax.errorbar(0, fit[n], yerr=fit_err[n], color="#B22222", alpha=0.8, fmt='o', markersize=4, elinewidth=0.8, capsize=2)
+            all_y += [fit[n]-fit_err[n], fit[n]+fit_err[n]]
+        _stile_pannello(ax, fr'$n={n}$', r'$\epsilon^2$', fr'$E_{n}$', np.array(all_y), legenda=None)
+        if n == 1:
+            # in basso a sinistra non ci sono dati, perché le energie decrescono con eps^2
+            ax.legend(frameon=False, fontsize=9, loc='lower left')
+    for ax in axes[n_max:]:
+        ax.axis('off')
+    _salva_pannelli(fig, titoloPrincipale, nome_output)
+
 # >> SCATTERPLOT
 
 
