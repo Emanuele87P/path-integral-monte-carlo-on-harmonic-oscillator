@@ -385,7 +385,7 @@ def extract_both(counts, mat, G1, G2, E0):
     e2,f2=extraction_2(psi0,G1,G2,E0,N_MAX,D_POW,DX,CENTERS,TAU_1,TAU_2)
     return np.array([e1,e2]),np.array([f1,f2])
 
-# Energies from the averages over all the blocks, with statistical errors and bias correction
+# Energies from the averages over all the blocks, with jackknife errors
 def jackknife(rho0arr, matarr, G1arr, G2arr, E0arr):
     nb=len(E0arr)
     data=(rho0arr,matarr,G1arr,G2arr,E0arr)
@@ -397,10 +397,7 @@ def jackknife(rho0arr, matarr, G1arr, G2arr, E0arr):
         # omit the same block or seed from all observables, to preserve their correlations
         samples[b],_=extract_both(*[(s-x[b])/(nb-1) for s,x in zip(sums,data)])
     err=np.sqrt((nb-1)*samples.var(axis=0))
-    corrected=nb*full-(nb-1)*samples.mean(axis=0)
-    # the virial energy is already a linear average
-    corrected[:,0]=full[:,0]
-    return full,corrected,err,func
+    return full,err,func
 
 # Fit E_n(eps)=E_n(0)+a_n*eps^2 for each excited level
 def fit_energies(eps2, values, err):
@@ -640,7 +637,6 @@ def energy_vs_B(nmcs, nmcs_eq, B_i, B_f, delta_B, n_seeds, eps=0.1, M_fixed=None
 def excited_states(M_values, mc_lengths, B_value, nmcs_tot, nmcs_eq, n_blocks, mode):
     shape=(len(M_values),2,min(N_MAX,D_POW,6)+1)
     energies=np.empty(shape)
-    corrected=np.empty(shape)
     errors=np.empty(shape)
     functions=np.empty(shape[:2]+(N_BINS,shape[2]))
     for j,M_value in enumerate(M_values):
@@ -650,13 +646,13 @@ def excited_states(M_values, mc_lengths, B_value, nmcs_tot, nmcs_eq, n_blocks, m
         energy,rho0,mat,G1,G2,acc=simulate(M_value,B_value,mc_lengths[j],nmcs_tot//n_blocks,nmcs_eq,n_blocks,
             stride=stride,k=k,k1=k1,k2=k2,calcola_eccitati=True,mode=mode,seed=M_value*n_blocks)
         # the seed M_value*n_blocks gives each M a different set of seeds
-        energies[j],corrected[j],errors[j],functions[j]=jackknife(rho0,mat,G1,G2,energy.mean(axis=1))
+        energies[j],errors[j],functions[j]=jackknife(rho0,mat,G1,G2,energy.mean(axis=1))
         print(f"M={M_value}, k={k}, k1={k1}, k2={k2}, stride={stride}, acceptance={acc.mean():.2%}, "
               f"E0={energies[j,0,0]:.6f} +/- {errors[j,0,0]:.6f}", flush=True)
-    return energies,corrected,errors,functions
+    return energies,errors,functions
 
 # Big panels with the wavefunctions and the energy spectrum, for the M of index j
-def plot_excited_states(j, M_values, B_value, energies, corrected, errors, functions, info):
+def plot_excited_states(j, M_values, B_value, energies, errors, functions, info):
     xx=np.linspace(-XMAX,XMAX,1000)
     psi_ex=[psi_exact(xx,n) for n in range(energies.shape[2])]
     M_value=M_values[j]
@@ -672,7 +668,7 @@ def plot_excited_states(j, M_values, B_value, energies, corrected, errors, funct
         nome_output=f"{PLOTS}/density__M{M_value}_B{B_value:g}"
     )
     for m in range(2):
-        mg.plot_results(CENTERS,energies[j,m],corrected[j,m],errors[j,m],functions[j,m],xx,psi_ex,
+        mg.plot_results(CENTERS,energies[j,m],errors[j,m],functions[j,m],xx,psi_ex,
             titoloPrincipale=rf"{METHODS[m]}, $\beta={B_value:g}$, $M={M_value}$, {info}",
             nome_output=f"{PLOTS}/levels_{METHODS[m]}__M{M_value}_B{B_value:g}")
 
@@ -796,8 +792,8 @@ def main():
 
     # 6) Excited states: big panels and continuum extrapolation
     info=f"{MODE}, {NBLOCKS} blocks, nmcs={NMCS_TOT}"
-    energies,corrected,errors,functions=excited_states(M_VALUES,mc_lengths,B,NMCS_TOT,NMCS_EQ,NBLOCKS,MODE)
-    plot_excited_states(-1,M_VALUES,B,energies,corrected,errors,functions,info)
+    energies,errors,functions=excited_states(M_VALUES,mc_lengths,B,NMCS_TOT,NMCS_EQ,NBLOCKS,MODE)
+    plot_excited_states(-1,M_VALUES,B,energies,errors,functions,info)
     continuum_extrapolation(M_VALUES,B,energies,errors,info)
 
     # 7) Video of the path
